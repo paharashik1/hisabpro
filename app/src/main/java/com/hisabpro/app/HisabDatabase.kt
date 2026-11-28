@@ -146,7 +146,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate\n")
         readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note,product,quantity,rate FROM entries ORDER BY id", null).use { c ->
             while (c.moveToNext()) {
-                val fields = (0..5).map { index -> c.getString(index) ?: "" }
+                val fields = (0..8).map { index -> c.getString(index) ?: "" }
                 output.append(fields.joinToString(",") { field ->
                     "\"" + field.replace("\"", "\"\"") + "\""
                 }).append("\n")
