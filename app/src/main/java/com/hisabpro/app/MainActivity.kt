@@ -258,7 +258,10 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
             OutlinedButton(onClick = { formType = "SALE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Sales return") }
             OutlinedButton(onClick = { formType = "PURCHASE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Purchase return") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {\n            OutlinedButton(onClick = { formType = "PAYMENT_IN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("＋ Receive") }\n            OutlinedButton(onClick = { formType = "PAYMENT_OUT"; showForm = true }, modifier = Modifier.weight(1f)) { Text("− Pay") }\n        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { formType = "PAYMENT_IN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("＋ Receive") }
+            OutlinedButton(onClick = { formType = "PAYMENT_OUT"; showForm = true }, modifier = Modifier.weight(1f)) { Text("− Pay") }
+        }
         Spacer(Modifier.height(12.dp))
         Text("Recent entries", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))
