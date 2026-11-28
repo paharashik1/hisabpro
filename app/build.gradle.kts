@@ -7,7 +7,7 @@ android {
     namespace = "com.hisabpro.app"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.hisabpro.app"
+        applicationId = "com.paharashik1.hisabpro"
         minSdk = 23
         targetSdk = 35
         versionCode = 1
