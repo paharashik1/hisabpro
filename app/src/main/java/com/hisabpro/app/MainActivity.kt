@@ -46,6 +46,7 @@ private fun HisabProApp(db: HisabDatabase) {
     var tab by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -55,6 +56,24 @@ private fun HisabProApp(db: HisabDatabase) {
                     ?: error("File could not be opened")
             }.onSuccess { message = "CSV report saved successfully." }
                 .onFailure { message = it.message ?: "Export failed." }
+        }
+    }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(db.backupJson().toByteArray()) }
+                    ?: error("Backup file could not be opened")
+            }.onSuccess { message = "Backup file saved. Choose Google Drive in the save window to keep it in your Gmail Drive." }
+                .onFailure { message = it.message ?: "Backup failed." }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Backup file could not be opened")
+            }.onSuccess { pendingRestore = it }
+                .onFailure { message = it.message ?: "Could not read backup file." }
         }
     }
     LaunchedEffect(message) {
@@ -102,10 +121,25 @@ private fun HisabProApp(db: HisabDatabase) {
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") })
+                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
                 }
             }
         }
+    }
+    pendingRestore?.let { backupData ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore backup?") },
+            text = { Text("Restore karne se is phone ka current HisabPro data replace ho jayega. Pehle current data ka backup rakh lein.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching { db.restoreJson(backupData) }
+                        .onSuccess { pendingRestore = null; refresh++; message = "Backup restored successfully." }
+                        .onFailure { pendingRestore = null; message = it.message ?: "Restore failed." }
+                }) { Text("Replace & restore") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -402,7 +436,7 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
 }
 
 @Composable
-private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit) {
+private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit) {
     val totals = db.dashboard()
     val entries = db.getEntries()
     Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
@@ -418,6 +452,16 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
             Icon(Icons.Default.FileDownload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Export transactions as CSV")
+        }
+        OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CloudUpload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Backup data (save to Google Drive)")
+        }
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CloudDownload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Restore backup from Drive / phone")
         }
         Spacer(Modifier.height(12.dp))
         Text("Recent transactions: ${entries.size}", fontWeight = FontWeight.Bold)
