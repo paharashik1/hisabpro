@@ -10,15 +10,21 @@ import java.util.Locale
 
 data class Product(val id: Long, val name: String, val sku: String, val cost: Double, val price: Double, val stock: Double, val lowStock: Double)
 data class Party(val id: Long, val name: String, val phone: String, val kind: String)
-data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String)
+data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 1) {
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN product TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE entries ADD COLUMN quantity REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE entries ADD COLUMN rate REAL NOT NULL DEFAULT 0")
+        }
+    }
 
     private fun now() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
 
@@ -40,8 +46,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
 
     fun getEntries(): List<LedgerEntry> {
         val list = mutableListOf<LedgerEntry>()
-        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note FROM entries ORDER BY id DESC LIMIT 100", null).use { c ->
-            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6)))
+        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries ORDER BY id DESC LIMIT 500", null).use { c ->
+            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9)))
         }
         return list
     }
@@ -83,7 +89,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             }
             val values = ContentValues().apply {
                 put("type", type); put("party", party.trim()); put("amount", amount); put("paid", paid)
-                put("date", now()); put("note", note.trim())
+                put("date", now()); put("note", note.trim()); put("product", productName); put("quantity", quantity); put("rate", rate)
             }
             db.insertOrThrow("entries", null, values)
             db.setTransactionSuccessful()
@@ -137,8 +143,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     }
 
     fun exportCsv(): String {
-        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note\n")
-        readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note FROM entries ORDER BY id", null).use { c ->
+        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate\n")
+        readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note,product,quantity,rate FROM entries ORDER BY id", null).use { c ->
             while (c.moveToNext()) {
                 val fields = (0..5).map { index -> c.getString(index) ?: "" }
                 output.append(fields.joinToString(",") { field ->
@@ -164,11 +170,11 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                 .put("name", c.getString(0)).put("phone", c.getString(1)).put("kind", c.getString(2)))
         }
         val entryArray = org.json.JSONArray()
-        readableDatabase.rawQuery("SELECT type,party,amount,paid,date,note FROM entries ORDER BY id", null).use { c ->
+        readableDatabase.rawQuery("SELECT type,party,amount,paid,date,note,product,quantity,rate FROM entries ORDER BY id", null).use { c ->
             while (c.moveToNext()) entryArray.put(org.json.JSONObject()
                 .put("type", c.getString(0)).put("party", c.getString(1))
                 .put("amount", c.getDouble(2)).put("paid", c.getDouble(3))
-                .put("date", c.getString(4)).put("note", c.getString(5)))
+                .put("date", c.getString(4)).put("note", c.getString(5)).put("product", c.getString(6)).put("quantity", c.getDouble(7)).put("rate", c.getDouble(8)))
         }
         root.put("format", "HisabProBackup").put("version", 1)
             .put("products", productArray).put("parties", partyArray).put("entries", entryArray)
@@ -210,7 +216,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                 val values = ContentValues().apply {
                     put("type", item.getString("type")); put("party", item.optString("party"))
                     put("amount", item.optDouble("amount")); put("paid", item.optDouble("paid"))
-                    put("date", item.getString("date")); put("note", item.optString("note"))
+                    put("date", item.getString("date")); put("note", item.optString("note")); put("product", item.optString("product")); put("quantity", item.optDouble("quantity")); put("rate", item.optDouble("rate"))
                 }
                 db.insertOrThrow("entries", null, values)
             }
@@ -218,5 +224,40 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun entriesForParty(partyName: String): List<LedgerEntry> {
+        val list = mutableListOf<LedgerEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries WHERE party=? ORDER BY id DESC",
+            arrayOf(partyName)
+        ).use { c ->
+            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9)))
+        }
+        return list
+    }
+
+    fun deleteEntry(entryId: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT type,product,quantity FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
+                if (c.moveToFirst()) {
+                    val type = c.getString(0)
+                    val productName = c.getString(1)
+                    val quantity = c.getDouble(2)
+                    val delta = when (type) {
+                        "SALE", "PURCHASE_RETURN" -> quantity
+                        "PURCHASE", "SALE_RETURN" -> -quantity
+                        else -> 0.0
+                    }
+                    if (delta != 0.0 && productName.isNotBlank()) {
+                        db.execSQL("UPDATE products SET stock=stock+? WHERE name=?", arrayOf(delta, productName))
+                    }
+                }
+            }
+            db.delete("entries", "id=?", arrayOf(entryId.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 }
