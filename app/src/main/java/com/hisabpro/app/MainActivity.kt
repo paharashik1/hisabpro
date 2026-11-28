@@ -424,6 +424,7 @@ private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Doubl
 @Composable
 private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    var selectedParty by remember { mutableStateOf<Party?>(null) }
     val parties = db.getParties()
     Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -437,7 +438,7 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
         if (parties.isEmpty()) EmptyCard("Customer ya supplier add karne ke liye Add dabayein.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(parties) { p ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Card(modifier = Modifier.clickable { selectedParty = p }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Text(p.name, fontWeight = FontWeight.Bold)
                         Text("${p.kind}  ·  ${p.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 13.sp)
