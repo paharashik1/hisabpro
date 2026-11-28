@@ -1,12 +1,15 @@
 package com.hisabpro.app
 
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,6 +50,7 @@ private fun HisabProApp(db: HisabDatabase) {
     var refresh by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -74,6 +78,36 @@ private fun HisabProApp(db: HisabDatabase) {
                     ?: error("Backup file could not be opened")
             }.onSuccess { pendingRestore = it }
                 .onFailure { message = it.message ?: "Could not read backup file." }
+        }
+    }
+    val invoiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val entry = invoiceToExport
+        if (uri != null && entry != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    val document = PdfDocument()
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+                    val paint = Paint().apply { textSize = 18f; isFakeBoldText = true }
+                    page.canvas.drawText("HisabPro - Transaction Receipt", 40f, 55f, paint)
+                    paint.textSize = 12f; paint.isFakeBoldText = false
+                    page.canvas.drawText("Date: ${entry.date}", 40f, 95f, paint)
+                    page.canvas.drawText("Type: ${entry.type.replace('_', ' ')}", 40f, 120f, paint)
+                    page.canvas.drawText("Party: ${entry.party.ifBlank { "Walk-in" }}", 40f, 145f, paint)
+                    page.canvas.drawText("Item: ${entry.product.ifBlank { "Payment / account entry" }}", 40f, 190f, paint)
+                    page.canvas.drawText("Quantity: ${entry.quantity}     Rate: ${rupees(entry.rate)}", 40f, 215f, paint)
+                    paint.isFakeBoldText = true
+                    page.canvas.drawText("Total: ${rupees(entry.amount)}", 40f, 265f, paint)
+                    paint.isFakeBoldText = false
+                    page.canvas.drawText("Paid: ${rupees(entry.paid)}", 40f, 290f, paint)
+                    page.canvas.drawText("Balance: ${rupees(entry.amount - entry.paid)}", 40f, 315f, paint)
+                    page.canvas.drawText("Note: ${entry.note}", 40f, 350f, paint)
+                    document.finishPage(page)
+                    document.writeTo(output)
+                    document.close()
+                } ?: error("Could not create PDF file")
+            }.onSuccess { message = "PDF receipt saved." }
+                .onFailure { message = it.message ?: "PDF export failed." }
+            invoiceToExport = null
         }
     }
     LaunchedEffect(message) {
@@ -118,7 +152,7 @@ private fun HisabProApp(db: HisabDatabase) {
             key(refresh) {
                 when (tab) {
                     0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { tab = it })
-                    1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
+                    1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
@@ -207,7 +241,7 @@ private fun SummaryCard(title: String, value: String, tint: Color, modifier: Mod
 }
 
 @Composable
-private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit, onInvoice: (LedgerEntry) -> Unit) {
     var showForm by remember { mutableStateOf(false) }
     var formType by remember { mutableStateOf("SALE") }
     val entries = db.getEntries()
@@ -224,11 +258,11 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
             OutlinedButton(onClick = { formType = "SALE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Sales return") }
             OutlinedButton(onClick = { formType = "PURCHASE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Purchase return") }
         }
-        OutlinedButton(onClick = { formType = "PAYMENT_IN"; showForm = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Receive / pay money") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {\n            OutlinedButton(onClick = { formType = "PAYMENT_IN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("＋ Receive") }\n            OutlinedButton(onClick = { formType = "PAYMENT_OUT"; showForm = true }, modifier = Modifier.weight(1f)) { Text("− Pay") }\n        }
         Spacer(Modifier.height(12.dp))
         Text("Recent entries", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))
-        if (entries.isEmpty()) EmptyCard("Transactions yahan dikhengi.") else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(entries) { EntryRow(it) } }
+        if (entries.isEmpty()) EmptyCard("Transactions yahan dikhengi.") else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(entries) { entry -> Column { EntryRow(entry); TextButton(onClick = { onInvoice(entry) }) { Text("Save PDF receipt") } } } }
     }
     if (showForm) TransactionDialog(db, formType, onDismiss = { showForm = false }, onSave = {
         showForm = false; onChanged(); onMessage("Transaction saved.")
@@ -408,6 +442,38 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
                 }
             }
         }
+    }
+    selectedParty?.let { party ->
+        val statement = db.entriesForParty(party.name)
+        AlertDialog(
+            onDismissRequest = { selectedParty = null },
+            title = { Text("${party.name} - Ledger") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val balance = statement.sumOf { row ->
+                        when (row.type) {
+                            "SALE" -> row.amount - row.paid
+                            "SALE_RETURN", "PAYMENT_IN" -> -row.amount
+                            "PURCHASE" -> -(row.amount - row.paid)
+                            "PURCHASE_RETURN", "PAYMENT_OUT" -> row.amount
+                            else -> 0.0
+                        }
+                    }
+                    Text("Net balance: ${rupees(balance)}", fontWeight = FontWeight.Bold)
+                    if (statement.isEmpty()) Text("No entries for this party yet.")
+                    else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(statement) { row ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                Text("${row.type.replace('_', ' ')} · ${rupees(row.amount)}", fontWeight = FontWeight.SemiBold)
+                                Text("${row.date} · Paid ${rupees(row.paid)}", fontSize = 11.sp, color = Color.Gray)
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedParty = null }) { Text("Close") } }
+        )
     }
     if (showAdd) {
         var name by remember { mutableStateOf("") }
