@@ -88,8 +88,14 @@ private fun HisabProApp(db: HisabDatabase) {
                     val document = PdfDocument()
                     val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
                     val paint = Paint().apply { textSize = 18f; isFakeBoldText = true }
-                    page.canvas.drawText("HisabPro - Transaction Receipt", 40f, 55f, paint)
+                    val profile = context.getSharedPreferences("business_profile", 0)
+                    val businessName = profile.getString("name", "HisabPro") ?: "HisabPro"
+                    val businessPhone = profile.getString("phone", "") ?: ""
+                    val businessAddress = profile.getString("address", "") ?: ""
+                    page.canvas.drawText(businessName, 40f, 55f, paint)
                     paint.textSize = 12f; paint.isFakeBoldText = false
+                    if (businessPhone.isNotBlank()) page.canvas.drawText("Phone: $businessPhone", 40f, 78f, paint)
+                    if (businessAddress.isNotBlank()) page.canvas.drawText(businessAddress.take(75), 40f, 94f, paint)
                     page.canvas.drawText("Date: ${entry.date}", 40f, 95f, paint)
                     page.canvas.drawText("Type: ${entry.type.replace('_', ' ')}", 40f, 120f, paint)
                     page.canvas.drawText("Party: ${entry.party.ifBlank { "Walk-in" }}", 40f, 145f, paint)
@@ -521,6 +527,12 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
 
 @Composable
 private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showBusinessSettings by remember { mutableStateOf(false) }
+    val profile = context.getSharedPreferences("business_profile", 0)
+    var businessName by remember { mutableStateOf(profile.getString("name", "") ?: "") }
+    var businessPhone by remember { mutableStateOf(profile.getString("phone", "") ?: "") }
+    var businessAddress by remember { mutableStateOf(profile.getString("address", "") ?: "") }
     val totals = db.dashboard()
     val entries = db.getEntries()
     Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
@@ -532,6 +544,11 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
         SummaryCard("Customer balance (approx.)", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.fillMaxWidth())
         SummaryCard("Supplier balance (approx.)", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { showBusinessSettings = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Store, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Business profile / invoice details")
+        }
         Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.FileDownload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -550,6 +567,26 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
         Spacer(Modifier.height(12.dp))
         Text("Recent transactions: ${entries.size}", fontWeight = FontWeight.Bold)
         Text("Balances are calculated from entries recorded in this app. Verify opening balances before using for accounting.", fontSize = 12.sp, color = Color.Gray)
+    }
+    if (showBusinessSettings) {
+        AlertDialog(
+            onDismissRequest = { showBusinessSettings = false },
+            title = { Text("Business profile") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(businessName, { businessName = it }, label = { Text("Business name") }, singleLine = true)
+                    OutlinedTextField(businessPhone, { businessPhone = it }, label = { Text("Phone") }, singleLine = true)
+                    OutlinedTextField(businessAddress, { businessAddress = it }, label = { Text("Address") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    profile.edit().putString("name", businessName).putString("phone", businessPhone).putString("address", businessAddress).apply()
+                    showBusinessSettings = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showBusinessSettings = false }) { Text("Cancel") } }
+        )
     }
 }
 
