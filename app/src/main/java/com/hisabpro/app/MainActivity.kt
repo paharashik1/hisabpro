@@ -244,6 +244,7 @@ private fun SummaryCard(title: String, value: String, tint: Color, modifier: Mod
 private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit, onInvoice: (LedgerEntry) -> Unit) {
     var showForm by remember { mutableStateOf(false) }
     var formType by remember { mutableStateOf("SALE") }
+    var entryToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
     val entries = db.getEntries()
     Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
         Text("Transactions", fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -265,7 +266,20 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
         Spacer(Modifier.height(12.dp))
         Text("Recent entries", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))
-        if (entries.isEmpty()) EmptyCard("Transactions yahan dikhengi.") else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(entries) { entry -> Column { EntryRow(entry); TextButton(onClick = { onInvoice(entry) }) { Text("Save PDF receipt") } } } }
+        if (entries.isEmpty()) EmptyCard("Transactions yahan dikhengi.") else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(entries) { entry -> Column { EntryRow(entry); Row { TextButton(onClick = { onInvoice(entry) }) { Text("Save PDF receipt") }; TextButton(onClick = { entryToDelete = entry }) { Text("Delete") } } } } }
+    }
+    entryToDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { entryToDelete = null },
+            title = { Text("Delete transaction?") },
+            text = { Text("This entry will be removed. Related stock movement will be reversed.") },
+            confirmButton = { TextButton(onClick = {
+                runCatching { db.deleteEntry(entry.id) }
+                    .onSuccess { entryToDelete = null; onChanged(); onMessage("Transaction deleted.") }
+                    .onFailure { entryToDelete = null; onMessage(it.message ?: "Delete failed.") }
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { entryToDelete = null }) { Text("Cancel") } }
+        )
     }
     if (showForm) TransactionDialog(db, formType, onDismiss = { showForm = false }, onSave = {
         showForm = false; onChanged(); onMessage("Transaction saved.")
