@@ -148,4 +148,75 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         }
         return output.toString()
     }
+
+    fun backupJson(): String {
+        val root = org.json.JSONObject()
+        val productArray = org.json.JSONArray()
+        readableDatabase.rawQuery("SELECT name,sku,cost,price,stock,low_stock FROM products ORDER BY id", null).use { c ->
+            while (c.moveToNext()) productArray.put(org.json.JSONObject()
+                .put("name", c.getString(0)).put("sku", c.getString(1))
+                .put("cost", c.getDouble(2)).put("price", c.getDouble(3))
+                .put("stock", c.getDouble(4)).put("lowStock", c.getDouble(5)))
+        }
+        val partyArray = org.json.JSONArray()
+        readableDatabase.rawQuery("SELECT name,phone,kind FROM parties ORDER BY id", null).use { c ->
+            while (c.moveToNext()) partyArray.put(org.json.JSONObject()
+                .put("name", c.getString(0)).put("phone", c.getString(1)).put("kind", c.getString(2)))
+        }
+        val entryArray = org.json.JSONArray()
+        readableDatabase.rawQuery("SELECT type,party,amount,paid,date,note FROM entries ORDER BY id", null).use { c ->
+            while (c.moveToNext()) entryArray.put(org.json.JSONObject()
+                .put("type", c.getString(0)).put("party", c.getString(1))
+                .put("amount", c.getDouble(2)).put("paid", c.getDouble(3))
+                .put("date", c.getString(4)).put("note", c.getString(5)))
+        }
+        root.put("format", "HisabProBackup").put("version", 1)
+            .put("products", productArray).put("parties", partyArray).put("entries", entryArray)
+        return root.toString(2)
+    }
+
+    fun restoreJson(json: String) {
+        val root = org.json.JSONObject(json)
+        require(root.getString("format") == "HisabProBackup") { "This is not a HisabPro backup file." }
+        require(root.getInt("version") == 1) { "This backup version is not supported." }
+        val products = root.getJSONArray("products")
+        val parties = root.getJSONArray("parties")
+        val entries = root.getJSONArray("entries")
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("entries", null, null)
+            db.delete("parties", null, null)
+            db.delete("products", null, null)
+            for (i in 0 until products.length()) {
+                val item = products.getJSONObject(i)
+                val values = ContentValues().apply {
+                    put("name", item.getString("name")); put("sku", item.optString("sku"))
+                    put("cost", item.getDouble("cost")); put("price", item.getDouble("price"))
+                    put("stock", item.getDouble("stock")); put("low_stock", item.optDouble("lowStock", 0.0))
+                }
+                db.insertOrThrow("products", null, values)
+            }
+            for (i in 0 until parties.length()) {
+                val item = parties.getJSONObject(i)
+                val values = ContentValues().apply {
+                    put("name", item.getString("name")); put("phone", item.optString("phone"))
+                    put("kind", item.getString("kind"))
+                }
+                db.insertOrThrow("parties", null, values)
+            }
+            for (i in 0 until entries.length()) {
+                val item = entries.getJSONObject(i)
+                val values = ContentValues().apply {
+                    put("type", item.getString("type")); put("party", item.optString("party"))
+                    put("amount", item.optDouble("amount")); put("paid", item.optDouble("paid"))
+                    put("date", item.getString("date")); put("note", item.optString("note"))
+                }
+                db.insertOrThrow("entries", null, values)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 }
