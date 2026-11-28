@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "969838310552",
+    "project_id": "hisabpro-5d5b0",
+    "storage_bucket": "hisabpro-5d5b0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:969838310552:android:d167d7f9048fdfe4820ced",
+        "android_client_info": {
+          "package_name": "com.paharashik1.hisabpro"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDq9HQbzWOIMJC-B3qG9irA71h8G1i5eFQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
