@@ -135,4 +135,17 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         }
         return result
     }
+
+    fun exportCsv(): String {
+        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note\n")
+        readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note FROM entries ORDER BY id", null).use { c ->
+            while (c.moveToNext()) {
+                val fields = (0..5).map { index -> c.getString(index) ?: "" }
+                output.append(fields.joinToString(",") { field ->
+                    "\"" + field.replace("\"", "\"\"") + "\""
+                }).append("\n")
+            }
+        }
+        return output.toString()
+    }
 }
