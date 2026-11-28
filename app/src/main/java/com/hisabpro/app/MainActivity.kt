@@ -1,11 +1,15 @@
 package com.hisabpro.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -14,128 +18,437 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var db: HisabDatabase
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HisabProApp() }
+        db = HisabDatabase(this)
+        setContent { HisabProApp(db) }
+    }
+    override fun onDestroy() {
+        if (::db.isInitialized) db.close()
+        super.onDestroy()
     }
 }
 
-private data class HomeTab(val label: String, val icon: ImageVector)
-private val tabs = listOf(
-    HomeTab("Home", Icons.Default.Store),
-    HomeTab("Sales", Icons.Default.ReceiptLong),
-    HomeTab("Stock", Icons.Default.Inventory2),
-    HomeTab("Parties", Icons.Default.People),
-    HomeTab("Reports", Icons.Default.Assessment)
-)
+private val money = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
+private fun rupees(value: Double) = money.format(value)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HisabProApp() {
-    var selectedTab by remember { mutableIntStateOf(0) }
+private fun HisabProApp(db: HisabDatabase) {
+    var tab by remember { mutableIntStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(db.exportCsv().toByteArray()) }
+                    ?: error("File could not be opened")
+            }.onSuccess { message = "CSV report saved successfully." }
+                .onFailure { message = it.message ?: "Export failed." }
+        }
+    }
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); message = null }
+    }
     MaterialTheme {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                TopAppBar(title = {
-                    Column {
-                        Text("HisabPro", fontWeight = FontWeight.Bold)
-                        Text("Business hisaab, aasaan", fontSize = 12.sp, color = Color.Gray)
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("HisabPro", fontWeight = FontWeight.Bold)
+                            Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
                     }
-                })
+                )
             },
             bottomBar = {
                 NavigationBar {
-                    tabs.forEachIndexed { index, tab ->
+                    val items = listOf(
+                        "Home" to Icons.Default.Home,
+                        "Sales" to Icons.Default.ReceiptLong,
+                        "Stock" to Icons.Default.Inventory2,
+                        "Parties" to Icons.Default.People,
+                        "Reports" to Icons.Default.Assessment
+                    )
+                    items.forEachIndexed { index, item ->
                         NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            icon = { Icon(item.second, contentDescription = item.first) },
+                            label = { Text(item.first) }
                         )
                     }
                 }
             }
         ) { padding ->
-            when (selectedTab) {
-                0 -> DashboardScreen(Modifier.padding(padding))
-                1 -> PlaceholderScreen("Sales", "Sales invoices aur payment records yahan honge.", Modifier.padding(padding))
-                2 -> PlaceholderScreen("Stock", "Products, purchase entries aur stock adjustment yahan honge.", Modifier.padding(padding))
-                3 -> PlaceholderScreen("Parties", "Customers aur suppliers ke records yahan honge.", Modifier.padding(padding))
-                else -> PlaceholderScreen("Reports", "Sales, purchase, due aur stock reports yahan hongi.", Modifier.padding(padding))
+            key(refresh) {
+                when (tab) {
+                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { tab = it })
+                    1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
+                    2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
+                    3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
+                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") })
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DashboardScreen(modifier: Modifier = Modifier) {
+private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) -> Unit) {
+    val totals = db.dashboard()
+    val products = db.getProducts()
+    val entries = db.getEntries()
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Color(0xFFF6F7F9)),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Namaste! 👋", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("Namaste! 👋", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text("Aaj ka business overview", color = Color.Gray)
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SummaryCard("Aaj ki sale", "₹0.00", Color(0xFFE8F5E9), Modifier.weight(1f))
-                SummaryCard("Kul udhaar", "₹0.00", Color(0xFFFFF3E0), Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard("Total sales", rupees(totals["sales"] ?: 0.0), Color(0xFFE8F5E9), Modifier.weight(1f))
+                SummaryCard("Total purchase", rupees(totals["purchases"] ?: 0.0), Color(0xFFE3F2FD), Modifier.weight(1f))
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SummaryCard("Total products", "0", Color(0xFFE3F2FD), Modifier.weight(1f))
-                SummaryCard("Low stock", "0", Color(0xFFFCE4EC), Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard("You will receive", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.weight(1f))
+                SummaryCard("You will pay", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryCard("Products", products.size.toString(), Color.White, Modifier.weight(1f))
+                SummaryCard("Low stock", products.count { it.stock <= it.lowStock }.toString(), Color.White, Modifier.weight(1f))
             }
         }
         item {
             Text("Quick actions", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("＋  New sale invoice") }
-                    OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("＋  Add product") }
-                    OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("＋  Add customer / supplier") }
-                }
-            }
-        }
-        item {
-            Text("Recent activity", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
-                    Text("Abhi koi transaction nahi hai.", color = Color.Gray)
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onNavigate(1) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add sale / purchase") }
+                    OutlinedButton(onClick = { onNavigate(2) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add product / stock") }
+                    OutlinedButton(onClick = { onNavigate(3) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add customer / supplier") }
                 }
             }
         }
-        item { Text("GST billing include nahi hai, jaisa aapne kaha tha.", color = Color.Gray, fontSize = 12.sp) }
+        item { Text("Recent activity", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        if (entries.isEmpty()) {
+            item { EmptyCard("Abhi koi transaction nahi hai.") }
+        } else {
+            items(entries.take(5)) { EntryRow(it) }
+        }
+        item { Text("GST billing include nahi hai.", color = Color.Gray, fontSize = 12.sp) }
     }
 }
 
 @Composable
 private fun SummaryCard(title: String, value: String, tint: Color, modifier: Modifier = Modifier) {
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = tint), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, color = Color.DarkGray, fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Color.DarkGray, fontSize = 12.sp)
+            Spacer(Modifier.height(7.dp))
+            Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun PlaceholderScreen(title: String, description: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier.fillMaxSize(), color = Color(0xFFF6F7F9)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text(description, color = Color.Gray)
-            Text("Initial project setup complete. Features step by step add honge.", fontSize = 13.sp)
+private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+    var showForm by remember { mutableStateOf(false) }
+    var formType by remember { mutableStateOf("SALE") }
+    val entries = db.getEntries()
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+        Text("Transactions", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Sales, purchases, returns aur payments", color = Color.Gray)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { formType = "SALE"; showForm = true }, modifier = Modifier.weight(1f)) { Text("＋ Sale") }
+            OutlinedButton(onClick = { formType = "PURCHASE"; showForm = true }, modifier = Modifier.weight(1f)) { Text("＋ Purchase") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { formType = "SALE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Sales return") }
+            OutlinedButton(onClick = { formType = "PURCHASE_RETURN"; showForm = true }, modifier = Modifier.weight(1f)) { Text("Purchase return") }
+        }
+        OutlinedButton(onClick = { formType = "PAYMENT_IN"; showForm = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Receive / pay money") }
+        Spacer(Modifier.height(12.dp))
+        Text("Recent entries", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Spacer(Modifier.height(8.dp))
+        if (entries.isEmpty()) EmptyCard("Transactions yahan dikhengi.") else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(entries) { EntryRow(it) } }
+    }
+    if (showForm) TransactionDialog(db, formType, onDismiss = { showForm = false }, onSave = {
+        showForm = false; onChanged(); onMessage("Transaction saved.")
+    }, onError = onMessage)
+}
+
+@Composable
+private fun TransactionDialog(db: HisabDatabase, type: String, onDismiss: () -> Unit, onSave: () -> Unit, onError: (String) -> Unit) {
+    val products = db.getProducts()
+    val parties = db.getParties()
+    var productName by remember { mutableStateOf(products.firstOrNull()?.name ?: "") }
+    var party by remember { mutableStateOf(parties.firstOrNull()?.name ?: "") }
+    var quantity by remember { mutableStateOf("1") }
+    var rate by remember { mutableStateOf(products.firstOrNull()?.price?.toString() ?: "0") }
+    var paid by remember { mutableStateOf("0") }
+    var note by remember { mutableStateOf("") }
+    var productMenu by remember { mutableStateOf(false) }
+    var partyMenu by remember { mutableStateOf(false) }
+    val isPayment = type == "PAYMENT_IN" || type == "PAYMENT_OUT"
+    val title = when(type) {
+        "SALE" -> "New sale"; "PURCHASE" -> "New purchase"; "SALE_RETURN" -> "Sales return"
+        "PURCHASE_RETURN" -> "Purchase return"; "PAYMENT_IN" -> "Receive payment"; else -> "Make payment"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (parties.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(onClick = { partyMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(if (party.isBlank()) "Select party" else party) }
+                        DropdownMenu(expanded = partyMenu, onDismissRequest = { partyMenu = false }) {
+                            parties.forEach { p -> DropdownMenuItem(text = { Text("${p.name} (${p.kind})") }, onClick = { party = p.name; partyMenu = false }) }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("Customer / supplier name") }, singleLine = true)
+                }
+                if (!isPayment) {
+                    if (products.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(if (productName.isBlank()) "Select product" else productName) }
+                            DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
+                                products.forEach { p -> DropdownMenuItem(text = { Text("${p.name} · Stock ${p.stock}") }, onClick = { productName = p.name; rate = (if (type == "PURCHASE" || type == "PURCHASE_RETURN") p.cost else p.price).toString(); productMenu = false }) }
+                            }
+                        }
+                    } else {
+                        Text("Pehle Stock tab mein product add karein.", color = MaterialTheme.colorScheme.error)
+                    }
+                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("Quantity") }, singleLine = true)
+                    OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate per item (₹)") }, singleLine = true)
+                } else {
+                    OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Payment amount (₹)") }, singleLine = true)
+                }
+                if (!isPayment) OutlinedTextField(value = paid, onValueChange = { paid = it }, label = { Text("Paid now (₹)") }, singleLine = true)
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching {
+                    if (isPayment) db.addPayment(type, party, rate.toDouble(), note)
+                    else {
+                        val p = products.firstOrNull { it.name == productName } ?: error("Select a product first.")
+                        db.saveTransaction(type, party, p.id, p.name, quantity.toDouble(), rate.toDouble(), paid.toDouble(), note)
+                    }
+                }.onSuccess { onSave() }.onFailure { onError(it.message ?: "Please check the entered values.") }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+    var showAdd by remember { mutableStateOf(false) }
+    var adjustProduct by remember { mutableStateOf<Product?>(null) }
+    val products = db.getProducts()
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Stock & products", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("${products.size} products", color = Color.Gray)
+            }
+            Button(onClick = { showAdd = true }) { Text("＋ Add") }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (products.isEmpty()) EmptyCard("Abhi koi product nahi hai. Add button dabayein.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(products) { p ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Stock: ${p.stock}", fontWeight = FontWeight.SemiBold, color = if (p.stock <= p.lowStock) Color(0xFFC62828) else Color(0xFF2E7D32))
+                        }
+                        Text("SKU: ${p.sku.ifBlank { "—" }}  ·  Sale: ${rupees(p.price)}  ·  Cost: ${rupees(p.cost)}", fontSize = 12.sp, color = Color.Gray)
+                        TextButton(onClick = { adjustProduct = p }) { Text("Adjust stock") }
+                    }
+                }
+            }
+        }
+    }
+    if (showAdd) AddProductDialog(onDismiss = { showAdd = false }, onSave = { name, sku, cost, price, stock, low ->
+        runCatching { db.addProduct(name, sku, cost, price, stock, low) }
+            .onSuccess { showAdd = false; onChanged(); onMessage("Product added.") }
+            .onFailure { onMessage(it.message ?: "Could not add product.") }
+    })
+    adjustProduct?.let { p ->
+        var delta by remember { mutableStateOf("1") }
+        var note by remember { mutableStateOf("Manual stock adjustment") }
+        AlertDialog(
+            onDismissRequest = { adjustProduct = null },
+            title = { Text("Adjust ${p.name}") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Current stock: ${p.stock}")
+                OutlinedTextField(value = delta, onValueChange = { delta = it }, label = { Text("Change (+/-)") })
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Reason") })
+            } },
+            confirmButton = { TextButton(onClick = {
+                runCatching { db.adjustStock(p.id, delta.toDouble(), note) }
+                    .onSuccess { adjustProduct = null; onChanged(); onMessage("Stock updated.") }
+                    .onFailure { onMessage(it.message ?: "Stock update failed.") }
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { adjustProduct = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Double,Double,Double,Double) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var sku by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("0") }
+    var price by remember { mutableStateOf("0") }
+    var stock by remember { mutableStateOf("0") }
+    var low by remember { mutableStateOf("0") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add product") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Product name") }, singleLine = true)
+            OutlinedTextField(sku, { sku = it }, label = { Text("SKU / code (optional)") }, singleLine = true)
+            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase price (₹)") }, singleLine = true)
+            OutlinedTextField(price, { price = it }, label = { Text("Sale price (₹)") }, singleLine = true)
+            OutlinedTextField(stock, { stock = it }, label = { Text("Opening stock") }, singleLine = true)
+            OutlinedTextField(low, { low = it }, label = { Text("Low stock alert at") }, singleLine = true)
+        } },
+        confirmButton = { TextButton(onClick = {
+            runCatching { onSave(name, sku, cost.toDouble(), price.toDouble(), stock.toDouble(), low.toDouble()) }
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+    var showAdd by remember { mutableStateOf(false) }
+    val parties = db.getParties()
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Customers & suppliers", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("${parties.size} parties", color = Color.Gray)
+            }
+            Button(onClick = { showAdd = true }) { Text("＋ Add") }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (parties.isEmpty()) EmptyCard("Customer ya supplier add karne ke liye Add dabayein.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(parties) { p ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text(p.name, fontWeight = FontWeight.Bold)
+                        Text("${p.kind}  ·  ${p.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+    if (showAdd) {
+        var name by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        var kind by remember { mutableStateOf("CUSTOMER") }
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text("Add customer / supplier") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it }, label = { Text("Phone (optional)") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = kind == "CUSTOMER", onClick = { kind = "CUSTOMER" }, label = { Text("Customer") })
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = kind == "SUPPLIER", onClick = { kind = "SUPPLIER" }, label = { Text("Supplier") })
+                }
+            } },
+            confirmButton = { TextButton(onClick = {
+                runCatching { db.addParty(name, phone, kind) }
+                    .onSuccess { showAdd = false; onChanged(); onMessage("Party added.") }
+                    .onFailure { onMessage(it.message ?: "Could not add party.") }
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit) {
+    val totals = db.dashboard()
+    val entries = db.getEntries()
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+        Text("Business reports", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Overview of recorded transactions", color = Color.Gray)
+        Spacer(Modifier.height(14.dp))
+        SummaryCard("Sales total", rupees(totals["sales"] ?: 0.0), Color(0xFFE8F5E9), Modifier.fillMaxWidth())
+        SummaryCard("Purchase total", rupees(totals["purchases"] ?: 0.0), Color(0xFFE3F2FD), Modifier.fillMaxWidth())
+        SummaryCard("Customer balance (approx.)", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.fillMaxWidth())
+        SummaryCard("Supplier balance (approx.)", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.FileDownload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Export transactions as CSV")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Recent transactions: ${entries.size}", fontWeight = FontWeight.Bold)
+        Text("Balances are calculated from entries recorded in this app. Verify opening balances before using for accounting.", fontSize = 12.sp, color = Color.Gray)
+    }
+}
+
+@Composable
+private fun EntryRow(entry: LedgerEntry) {
+    val title = when(entry.type) {
+        "SALE" -> "Sale"; "PURCHASE" -> "Purchase"; "SALE_RETURN" -> "Sales return"
+        "PURCHASE_RETURN" -> "Purchase return"; "PAYMENT_IN" -> "Payment received"
+        "PAYMENT_OUT" -> "Payment made"; else -> entry.type
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text("${entry.party.ifBlank { "Walk-in / no party" }} · ${entry.date}", fontSize = 11.sp, color = Color.Gray)
+                if (entry.note.isNotBlank()) Text(entry.note, fontSize = 11.sp, color = Color.Gray)
+            }
+            Text(rupees(entry.amount), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EmptyCard(text: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(text, color = Color.Gray)
         }
     }
 }
