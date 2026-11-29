@@ -144,7 +144,8 @@ private fun HisabProApp(db: HisabDatabase) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
                     val document = PdfDocument()
-                    var page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+                    var pageNumber = 1
+                    var page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
                     val paint = Paint().apply { textSize = 18f; isFakeBoldText = true }
                     val profile = context.getSharedPreferences("business_profile", 0)
                     val businessName = profile.getString("name", "HisabPro") ?: "HisabPro"
@@ -176,7 +177,8 @@ private fun HisabProApp(db: HisabDatabase) {
                         invoiceLines.forEach { line ->
                             if (y > 760f) {
                                 document.finishPage(page)
-                                page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, document.pages.size + 1).create())
+                                pageNumber += 1
+                                page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
                                 y = 55f
                                 page.canvas.drawText("Invoice continued", 40f, y, paint)
                                 y += 30f
