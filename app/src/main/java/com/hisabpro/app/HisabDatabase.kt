@@ -72,8 +72,9 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
 
     fun saveTransaction(type: String, party: String, productId: Long?, productName: String, quantity: Double, rate: Double, paid: Double, note: String) {
         require(type in listOf("SALE", "PURCHASE", "SALE_RETURN", "PURCHASE_RETURN", "PAYMENT_IN", "PAYMENT_OUT"))
-        require(quantity >= 0 && rate >= 0 && paid >= 0)
+        require(quantity > 0 && rate >= 0 && paid >= 0)
         val amount = quantity * rate
+        require(paid <= amount) { "Paid amount cannot be greater than the transaction total." }
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -110,6 +111,12 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         writableDatabase.insertOrThrow("entries", null, values)
     }
 
+    private fun getProductName(db: SQLiteDatabase, productId: Long): String {
+        db.rawQuery("SELECT name FROM products WHERE id=?", arrayOf(productId.toString())).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else ""
+        }
+    }
+
     fun adjustStock(productId: Long, delta: Double, note: String) {
         require(delta != 0.0)
         val db = writableDatabase
@@ -121,7 +128,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, productId))
             val values = ContentValues().apply {
                 put("type", "ADJUSTMENT"); put("party", ""); put("amount", 0); put("paid", 0)
-                put("date", now()); put("note", note)
+                put("date", now()); put("note", note); put("product", getProductName(db, productId))
+                put("quantity", delta); put("rate", 0); put("product_id", productId)
             }
             db.insertOrThrow("entries", null, values)
             db.setTransactionSuccessful()
@@ -254,6 +262,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     val delta = when (type) {
                         "SALE", "PURCHASE_RETURN" -> quantity
                         "PURCHASE", "SALE_RETURN" -> -quantity
+                        "ADJUSTMENT" -> -quantity
                         else -> 0.0
                     }
                     if (delta != 0.0) {
