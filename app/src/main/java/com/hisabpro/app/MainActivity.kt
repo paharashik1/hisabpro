@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import androidx.compose.foundation.background
@@ -24,6 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,6 +63,7 @@ private fun HisabProApp(db: HisabDatabase) {
     var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
     var signedInEmail by remember { mutableStateOf(firebaseAuth.currentUser?.email) }
     val googleSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -77,6 +82,20 @@ private fun HisabProApp(db: HisabDatabase) {
                 .onFailure { message = it.localizedMessage ?: "Google sign-in cancelled or failed." }
         }
     }
+    val startDriveBackup: () -> Unit = {
+        coroutineScope.launch {
+            runCatching { withContext(Dispatchers.IO) { DriveBackup.upload(context, db.backupJson()) } }
+                .onSuccess { message = it }
+                .onFailure { message = it.localizedMessage ?: "Google Drive backup failed." }
+        }
+    }
+    val restoreDriveBackup: () -> Unit = {
+        coroutineScope.launch {
+            runCatching { withContext(Dispatchers.IO) { DriveBackup.downloadLatest(context) } }
+                .onSuccess { pendingRestore = it; message = "Latest Drive backup downloaded. Confirm restore to replace local data." }
+                .onFailure { message = it.localizedMessage ?: "Google Drive restore failed." }
+        }
+    }
     val startGoogleSignIn: () -> Unit = {
         val clientIdId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
         if (clientIdId == 0) {
@@ -85,6 +104,7 @@ private fun HisabProApp(db: HisabDatabase) {
             val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                 .requestIdToken(context.getString(clientIdId))
                 .requestEmail()
+                .requestScopes(Scope("https://www.googleapis.com/auth/drive.appdata"))
                 .build()
             googleSignInLauncher.launch(GoogleSignIn.getClient(context, options).signInIntent)
         }
@@ -209,7 +229,7 @@ private fun HisabProApp(db: HisabDatabase) {
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); signedInEmail = null; message = "Google account signed out." })
+                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
                 }
             }
         }
@@ -574,7 +594,7 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
 }
 
 @Composable
-private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit, signedInEmail: String?, onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit) {
+private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit, signedInEmail: String?, onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit, onDriveBackup: () -> Unit, onDriveRestore: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showBusinessSettings by remember { mutableStateOf(false) }
     val profile = context.getSharedPreferences("business_profile", 0)
@@ -595,6 +615,8 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
                     OutlinedButton(onClick = onGoogleSignIn, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
                 } else {
                     Text(signedInEmail, color = Color.Gray)
+                    Button(onClick = onDriveBackup, modifier = Modifier.fillMaxWidth()) { Text("Back up to Google Drive") }
+                    OutlinedButton(onClick = onDriveRestore, modifier = Modifier.fillMaxWidth()) { Text("Restore latest Drive backup") }
                     TextButton(onClick = onGoogleSignOut) { Text("Sign out") }
                 }
             }
