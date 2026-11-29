@@ -201,7 +201,8 @@ private fun HisabProApp(db: HisabDatabase) {
                     }
                     if (y > 735f) {
                         document.finishPage(page)
-                        page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, document.pages.size + 1).create())
+                        pageNumber += 1
+                        page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
                         y = 55f
                     }
                     y += 18f
