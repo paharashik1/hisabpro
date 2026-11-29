@@ -366,24 +366,27 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
 private fun TransactionDialog(db: HisabDatabase, type: String, onDismiss: () -> Unit, onSave: () -> Unit, onError: (String) -> Unit) {
     val products = db.getProducts()
     val parties = db.getParties()
-    var productName by remember { mutableStateOf(products.firstOrNull()?.name ?: "") }
+    var selectedProductId by remember { mutableStateOf(products.firstOrNull()?.id ?: 0L) }
     var party by remember { mutableStateOf(parties.firstOrNull()?.name ?: "") }
     var quantity by remember { mutableStateOf("1") }
-    var rate by remember { mutableStateOf(products.firstOrNull()?.price?.toString() ?: "0") }
+    var rate by remember { mutableStateOf(products.firstOrNull()?.let { if (type == "PURCHASE" || type == "PURCHASE_RETURN") it.cost else it.price }?.toString() ?: "0") }
     var paid by remember { mutableStateOf("0") }
     var note by remember { mutableStateOf("") }
     var productMenu by remember { mutableStateOf(false) }
     var partyMenu by remember { mutableStateOf(false) }
+    val invoiceLines = remember { mutableStateListOf<InvoiceLine>() }
+    val selectedProduct = products.firstOrNull { it.id == selectedProductId }
     val isPayment = type == "PAYMENT_IN" || type == "PAYMENT_OUT"
     val title = when(type) {
-        "SALE" -> "New sale"; "PURCHASE" -> "New purchase"; "SALE_RETURN" -> "Sales return"
+        "SALE" -> "New sale invoice"; "PURCHASE" -> "New purchase invoice"; "SALE_RETURN" -> "Sales return"
         "PURCHASE_RETURN" -> "Purchase return"; "PAYMENT_IN" -> "Receive payment"; else -> "Make payment"
     }
+    val invoiceTotal = invoiceLines.sumOf { it.quantity * it.rate }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (parties.isNotEmpty()) {
                     Box {
                         OutlinedButton(onClick = { partyMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(if (party.isBlank()) "Select party" else party) }
@@ -395,22 +398,65 @@ private fun TransactionDialog(db: HisabDatabase, type: String, onDismiss: () -> 
                     OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("Customer / supplier name") }, singleLine = true)
                 }
                 if (!isPayment) {
+                    Text("Add invoice items", fontWeight = FontWeight.Bold)
                     if (products.isNotEmpty()) {
                         Box {
-                            OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(if (productName.isBlank()) "Select product" else productName) }
+                            OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(selectedProduct?.let { "${it.name} · Stock ${it.stock}" } ?: "Select product")
+                            }
                             DropdownMenu(expanded = productMenu, onDismissRequest = { productMenu = false }) {
-                                products.forEach { p -> DropdownMenuItem(text = { Text("${p.name} · Stock ${p.stock}") }, onClick = { productName = p.name; rate = (if (type == "PURCHASE" || type == "PURCHASE_RETURN") p.cost else p.price).toString(); productMenu = false }) }
+                                products.forEach { p ->
+                                    DropdownMenuItem(text = { Text("${p.name} · Stock ${p.stock}") }, onClick = {
+                                        selectedProductId = p.id
+                                        rate = (if (type == "PURCHASE" || type == "PURCHASE_RETURN") p.cost else p.price).toString()
+                                        productMenu = false
+                                    })
+                                }
                             }
                         }
                     } else {
                         Text("Pehle Stock tab mein product add karein.", color = MaterialTheme.colorScheme.error)
                     }
-                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("Quantity") }, singleLine = true)
-                    OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate per item (₹)") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("Qty") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate (₹)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val p = selectedProduct ?: error("Select a product first.")
+                                val q = quantity.toDouble()
+                                val r = rate.toDouble()
+                                require(q > 0 && r >= 0) { "Quantity aur rate sahi enter karein." }
+                                invoiceLines.add(InvoiceLine(p.id, p.name, q, r))
+                                quantity = "1"
+                            }.onFailure { onError(it.message ?: "Item add nahi hua.") }
+                        },
+                        enabled = selectedProduct != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("＋ Add item to invoice") }
+                    if (invoiceLines.isNotEmpty()) {
+                        Text("Invoice items", fontWeight = FontWeight.Bold)
+                        invoiceLines.forEachIndexed { index, line ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF6F7F9))) {
+                                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(line.productName, fontWeight = FontWeight.SemiBold)
+                                        Text("${line.quantity} × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}", fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                    TextButton(onClick = { invoiceLines.removeAt(index) }) { Text("Remove") }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Invoice total", fontWeight = FontWeight.Bold)
+                            Text(rupees(invoiceTotal), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedTextField(value = paid, onValueChange = { paid = it }, label = { Text("Paid now (₹)") }, singleLine = true)
                 } else {
                     OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Payment amount (₹)") }, singleLine = true)
                 }
-                if (!isPayment) OutlinedTextField(value = paid, onValueChange = { paid = it }, label = { Text("Paid now (₹)") }, singleLine = true)
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true)
             }
         },
@@ -418,12 +464,9 @@ private fun TransactionDialog(db: HisabDatabase, type: String, onDismiss: () -> 
             TextButton(onClick = {
                 runCatching {
                     if (isPayment) db.addPayment(type, party, rate.toDouble(), note)
-                    else {
-                        val p = products.firstOrNull { it.name == productName } ?: error("Select a product first.")
-                        db.saveTransaction(type, party, p.id, p.name, quantity.toDouble(), rate.toDouble(), paid.toDouble(), note)
-                    }
+                    else db.saveMultiTransaction(type, party, invoiceLines.toList(), paid.toDouble(), note)
                 }.onSuccess { onSave() }.onFailure { onError(it.message ?: "Please check the entered values.") }
-            }) { Text("Save") }
+            }) { Text("Save invoice") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
