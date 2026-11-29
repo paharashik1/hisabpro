@@ -768,6 +768,7 @@ private fun EntryRow(entry: LedgerEntry) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold)
                 Text("${entry.party.ifBlank { "Walk-in / no party" }} · ${entry.date}", fontSize = 11.sp, color = Color.Gray)
+                if (entry.itemsSummary.isNotBlank()) Text(entry.itemsSummary, fontSize = 11.sp, color = Color.DarkGray)
                 if (entry.note.isNotBlank()) Text(entry.note, fontSize = 11.sp, color = Color.Gray)
             }
             Text(rupees(entry.amount), fontWeight = FontWeight.Bold)
