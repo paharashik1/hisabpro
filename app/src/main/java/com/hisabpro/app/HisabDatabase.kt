@@ -106,6 +106,49 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         } finally { db.endTransaction() }
     }
 
+    fun saveMultiTransaction(type: String, party: String, lines: List<InvoiceLine>, paid: Double, note: String) {
+        require(type in listOf("SALE", "PURCHASE", "SALE_RETURN", "PURCHASE_RETURN"))
+        require(lines.isNotEmpty()) { "Invoice mein kam se kam ek item add karein." }
+        require(lines.all { it.quantity > 0 && it.rate >= 0 })
+        val amount = lines.sumOf { it.quantity * it.rate }
+        require(paid >= 0 && paid <= amount) { "Paid amount total se zyada nahi ho sakta." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            lines.forEach { line ->
+                val delta = when (type) {
+                    "SALE", "PURCHASE_RETURN" -> -line.quantity
+                    "PURCHASE", "SALE_RETURN" -> line.quantity
+                    else -> 0.0
+                }
+                if (delta < 0) {
+                    db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(line.productId.toString())).use { c ->
+                        if (!c.moveToFirst() || c.getDouble(0) + delta < 0) throw IllegalArgumentException("Stock is not enough for ${line.productName}.")
+                    }
+                }
+            }
+            val values = ContentValues().apply {
+                put("type", type); put("party", party.trim()); put("amount", amount); put("paid", paid)
+                put("date", now()); put("note", note.trim()); put("product", ""); put("quantity", 0); put("rate", 0)
+            }
+            val entryId = db.insertOrThrow("entries", null, values)
+            lines.forEach { line ->
+                val delta = when (type) {
+                    "SALE", "PURCHASE_RETURN" -> -line.quantity
+                    "PURCHASE", "SALE_RETURN" -> line.quantity
+                    else -> 0.0
+                }
+                if (delta != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, line.productId))
+                val itemValues = ContentValues().apply {
+                    put("entry_id", entryId); put("product_id", line.productId); put("product_name", line.productName)
+                    put("quantity", line.quantity); put("rate", line.rate)
+                }
+                db.insertOrThrow("entry_items", null, itemValues)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
     fun addPayment(type: String, party: String, amount: Double, note: String) {
         require(type == "PAYMENT_IN" || type == "PAYMENT_OUT")
         require(amount > 0)
@@ -187,11 +230,21 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                 .put("name", c.getString(0)).put("phone", c.getString(1)).put("kind", c.getString(2)))
         }
         val entryArray = org.json.JSONArray()
-        readableDatabase.rawQuery("SELECT type,party,amount,paid,date,note,product,quantity,rate FROM entries ORDER BY id", null).use { c ->
-            while (c.moveToNext()) entryArray.put(org.json.JSONObject()
-                .put("type", c.getString(0)).put("party", c.getString(1))
-                .put("amount", c.getDouble(2)).put("paid", c.getDouble(3))
-                .put("date", c.getString(4)).put("note", c.getString(5)).put("product", c.getString(6)).put("quantity", c.getDouble(7)).put("rate", c.getDouble(8)))
+        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries ORDER BY id", null).use { c ->
+            while (c.moveToNext()) {
+                val entryId = c.getLong(0)
+                val itemArray = org.json.JSONArray()
+                readableDatabase.rawQuery("SELECT product_id,product_name,quantity,rate FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { items ->
+                    while (items.moveToNext()) itemArray.put(org.json.JSONObject()
+                        .put("productId", if (items.isNull(0)) org.json.JSONObject.NULL else items.getLong(0))
+                        .put("productName", items.getString(1)).put("quantity", items.getDouble(2)).put("rate", items.getDouble(3)))
+                }
+                entryArray.put(org.json.JSONObject()
+                    .put("type", c.getString(1)).put("party", c.getString(2))
+                    .put("amount", c.getDouble(3)).put("paid", c.getDouble(4))
+                    .put("date", c.getString(5)).put("note", c.getString(6)).put("product", c.getString(7))
+                    .put("quantity", c.getDouble(8)).put("rate", c.getDouble(9)).put("items", itemArray))
+            }
         }
         root.put("format", "HisabProBackup").put("version", 1)
             .put("products", productArray).put("parties", partyArray).put("entries", entryArray)
@@ -235,7 +288,18 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     put("amount", item.optDouble("amount")); put("paid", item.optDouble("paid"))
                     put("date", item.getString("date")); put("note", item.optString("note")); put("product", item.optString("product")); put("quantity", item.optDouble("quantity")); put("rate", item.optDouble("rate"))
                 }
-                db.insertOrThrow("entries", null, values)
+                val entryId = db.insertOrThrow("entries", null, values)
+                val itemArray = item.optJSONArray("items")
+                if (itemArray != null) for (j in 0 until itemArray.length()) {
+                    val line = itemArray.getJSONObject(j)
+                    val itemValues = ContentValues().apply {
+                        put("entry_id", entryId)
+                        if (!line.isNull("productId")) put("product_id", line.getLong("productId"))
+                        put("product_name", line.getString("productName"))
+                        put("quantity", line.getDouble("quantity")); put("rate", line.getDouble("rate"))
+                    }
+                    db.insertOrThrow("entry_items", null, itemValues)
+                }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -258,6 +322,17 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val multiItems = mutableListOf<Pair<Long, Double>>()
+            db.rawQuery("SELECT product_id,quantity FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { items ->
+                while (items.moveToNext()) if (!items.isNull(0)) multiItems.add(items.getLong(0) to items.getDouble(1))
+            }
+            if (multiItems.isNotEmpty()) {
+                val type = db.rawQuery("SELECT type FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c -> if (c.moveToFirst()) c.getString(0) else "" }
+                val sign = when (type) { "SALE", "PURCHASE_RETURN" -> 1.0; "PURCHASE", "SALE_RETURN" -> -1.0; else -> 0.0 }
+                multiItems.forEach { (productId, quantity) ->
+                    if (sign != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(sign * quantity, productId))
+                }
+            }
             db.rawQuery("SELECT type,product,quantity,product_id FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
                 if (c.moveToFirst()) {
                     val type = c.getString(0)
@@ -280,6 +355,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     }
                 }
             }
+            db.delete("entry_items", "entry_id=?", arrayOf(entryId.toString()))
             db.delete("entries", "id=?", arrayOf(entryId.toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
