@@ -10,13 +10,15 @@ import java.util.Locale
 
 data class Product(val id: Long, val name: String, val sku: String, val cost: Double, val price: Double, val stock: Double, val lowStock: Double)
 data class Party(val id: Long, val name: String, val phone: String, val kind: String)
-data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0)
+data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0, val itemsSummary: String = "")
+data class InvoiceLine(val productId: Long, val productName: String, val quantity: Double, val rate: Double)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 3) {
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
@@ -26,6 +28,9 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         }
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE entries ADD COLUMN product_id INTEGER")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
         }
     }
 
@@ -49,8 +54,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
 
     fun getEntries(): List<LedgerEntry> {
         val list = mutableListOf<LedgerEntry>()
-        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries ORDER BY id DESC LIMIT 500", null).use { c ->
-            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9)))
+        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), '') FROM entries ORDER BY id DESC LIMIT 500", null).use { c ->
+            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9), c.getString(10)))
         }
         return list
     }
