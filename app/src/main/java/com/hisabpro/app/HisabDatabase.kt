@@ -115,15 +115,16 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val db = writableDatabase
         db.beginTransaction()
         try {
-            lines.forEach { line ->
+            lines.groupBy { it.productId }.forEach { (productId, productLines) ->
+                val totalQuantity = productLines.sumOf { it.quantity }
                 val delta = when (type) {
-                    "SALE", "PURCHASE_RETURN" -> -line.quantity
-                    "PURCHASE", "SALE_RETURN" -> line.quantity
+                    "SALE", "PURCHASE_RETURN" -> -totalQuantity
+                    "PURCHASE", "SALE_RETURN" -> totalQuantity
                     else -> 0.0
                 }
                 if (delta < 0) {
-                    db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(line.productId.toString())).use { c ->
-                        if (!c.moveToFirst() || c.getDouble(0) + delta < 0) throw IllegalArgumentException("Stock is not enough for ${line.productName}.")
+                    db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(productId.toString())).use { c ->
+                        if (!c.moveToFirst() || c.getDouble(0) + delta < 0) throw IllegalArgumentException("Stock is not enough for " + productLines.first().productName + ".")
                     }
                 }
             }
@@ -261,9 +262,11 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("entry_items", null, null)
             db.delete("entries", null, null)
             db.delete("parties", null, null)
             db.delete("products", null, null)
+            val restoredProductIds = mutableMapOf<String, Long>()
             for (i in 0 until products.length()) {
                 val item = products.getJSONObject(i)
                 val values = ContentValues().apply {
@@ -271,7 +274,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     put("cost", item.getDouble("cost")); put("price", item.getDouble("price"))
                     put("stock", item.getDouble("stock")); put("low_stock", item.optDouble("lowStock", 0.0))
                 }
-                db.insertOrThrow("products", null, values)
+                val restoredId = db.insertOrThrow("products", null, values)
+                restoredProductIds[item.getString("name")] = restoredId
             }
             for (i in 0 until parties.length()) {
                 val item = parties.getJSONObject(i)
@@ -294,8 +298,9 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     val line = itemArray.getJSONObject(j)
                     val itemValues = ContentValues().apply {
                         put("entry_id", entryId)
-                        if (!line.isNull("productId")) put("product_id", line.getLong("productId"))
-                        put("product_name", line.getString("productName"))
+                        val productName = line.getString("productName")
+                        restoredProductIds[productName]?.let { put("product_id", it) }
+                        put("product_name", productName)
                         put("quantity", line.getDouble("quantity")); put("rate", line.getDouble("rate"))
                     }
                     db.insertOrThrow("entry_items", null, itemValues)
