@@ -1,7 +1,7 @@
 name: Android CI
 
 concurrency:
-  group: android-build-\${{ github.ref }}
+  group: android-build-${{ github.ref }}
   cancel-in-progress: true
 
 on:
