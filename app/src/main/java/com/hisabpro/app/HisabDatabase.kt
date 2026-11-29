@@ -12,7 +12,7 @@ data class Product(val id: Long, val name: String, val sku: String, val cost: Do
 data class Party(val id: Long, val name: String, val phone: String, val kind: String)
 data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 2) {
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
@@ -23,6 +23,9 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             db.execSQL("ALTER TABLE entries ADD COLUMN product TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE entries ADD COLUMN quantity REAL NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE entries ADD COLUMN rate REAL NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN product_id INTEGER")
         }
     }
 
@@ -90,6 +93,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             val values = ContentValues().apply {
                 put("type", type); put("party", party.trim()); put("amount", amount); put("paid", paid)
                 put("date", now()); put("note", note.trim()); put("product", productName); put("quantity", quantity); put("rate", rate)
+                if (productId != null) put("product_id", productId)
             }
             db.insertOrThrow("entries", null, values)
             db.setTransactionSuccessful()
@@ -241,18 +245,24 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.rawQuery("SELECT type,product,quantity FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
+            db.rawQuery("SELECT type,product,quantity,product_id FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
                 if (c.moveToFirst()) {
                     val type = c.getString(0)
                     val productName = c.getString(1)
                     val quantity = c.getDouble(2)
+                    val productId = if (c.isNull(3)) null else c.getLong(3)
                     val delta = when (type) {
                         "SALE", "PURCHASE_RETURN" -> quantity
                         "PURCHASE", "SALE_RETURN" -> -quantity
                         else -> 0.0
                     }
-                    if (delta != 0.0 && productName.isNotBlank()) {
-                        db.execSQL("UPDATE products SET stock=stock+? WHERE name=?", arrayOf(delta, productName))
+                    if (delta != 0.0) {
+                        if (productId != null) {
+                            db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, productId))
+                        } else if (productName.isNotBlank()) {
+                            // Backward compatibility for entries created before product IDs were stored.
+                            db.execSQL("UPDATE products SET stock=stock+? WHERE id=(SELECT id FROM products WHERE name=? ORDER BY id LIMIT 1)", arrayOf(delta, productName))
+                        }
                     }
                 }
             }
