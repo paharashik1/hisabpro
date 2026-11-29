@@ -95,18 +95,30 @@ private fun HisabProApp(db: HisabDatabase) {
                     page.canvas.drawText(businessName, 40f, 55f, paint)
                     paint.textSize = 12f; paint.isFakeBoldText = false
                     if (businessPhone.isNotBlank()) page.canvas.drawText("Phone: $businessPhone", 40f, 78f, paint)
-                    if (businessAddress.isNotBlank()) page.canvas.drawText(businessAddress.take(75), 40f, 94f, paint)
-                    page.canvas.drawText("Date: ${entry.date}", 40f, 95f, paint)
-                    page.canvas.drawText("Type: ${entry.type.replace('_', ' ')}", 40f, 120f, paint)
-                    page.canvas.drawText("Party: ${entry.party.ifBlank { "Walk-in" }}", 40f, 145f, paint)
-                    page.canvas.drawText("Item: ${entry.product.ifBlank { "Payment / account entry" }}", 40f, 190f, paint)
-                    page.canvas.drawText("Quantity: ${entry.quantity}     Rate: ${rupees(entry.rate)}", 40f, 215f, paint)
+                    var y = 94f
+                    if (businessAddress.isNotBlank()) {
+                        page.canvas.drawText(businessAddress.take(75), 40f, y, paint)
+                        y += 22f
+                    }
+                    page.canvas.drawText("Date: ${entry.date}", 40f, y, paint)
+                    y += 25f
+                    page.canvas.drawText("Type: ${entry.type.replace('_', ' ')}", 40f, y, paint)
+                    y += 25f
+                    page.canvas.drawText("Party: ${entry.party.ifBlank { "Walk-in" }}".take(85), 40f, y, paint)
+                    y += 45f
+                    page.canvas.drawText("Item: ${entry.product.ifBlank { "Payment / account entry" }}".take(85), 40f, y, paint)
+                    y += 25f
+                    page.canvas.drawText("Quantity: ${entry.quantity}     Rate: ${rupees(entry.rate)}", 40f, y, paint)
+                    y += 50f
                     paint.isFakeBoldText = true
-                    page.canvas.drawText("Total: ${rupees(entry.amount)}", 40f, 265f, paint)
+                    page.canvas.drawText("Total: ${rupees(entry.amount)}", 40f, y, paint)
+                    y += 25f
                     paint.isFakeBoldText = false
-                    page.canvas.drawText("Paid: ${rupees(entry.paid)}", 40f, 290f, paint)
-                    page.canvas.drawText("Balance: ${rupees(entry.amount - entry.paid)}", 40f, 315f, paint)
-                    page.canvas.drawText("Note: ${entry.note}", 40f, 350f, paint)
+                    page.canvas.drawText("Paid: ${rupees(entry.paid)}", 40f, y, paint)
+                    y += 25f
+                    page.canvas.drawText("Balance: ${rupees(entry.amount - entry.paid)}", 40f, y, paint)
+                    y += 35f
+                    page.canvas.drawText("Note: ${entry.note}".take(85), 40f, y, paint)
                     document.finishPage(page)
                     document.writeTo(output)
                     document.close()
