@@ -144,7 +144,7 @@ private fun HisabProApp(db: HisabDatabase) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
                     val document = PdfDocument()
-                    val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+                    var page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
                     val paint = Paint().apply { textSize = 18f; isFakeBoldText = true }
                     val profile = context.getSharedPreferences("business_profile", 0)
                     val businessName = profile.getString("name", "HisabPro") ?: "HisabPro"
@@ -163,18 +163,53 @@ private fun HisabProApp(db: HisabDatabase) {
                     page.canvas.drawText("Type: ${entry.type.replace('_', ' ')}", 40f, y, paint)
                     y += 25f
                     page.canvas.drawText("Party: ${entry.party.ifBlank { "Walk-in" }}".take(85), 40f, y, paint)
-                    y += 45f
-                    page.canvas.drawText("Item: ${entry.product.ifBlank { "Payment / account entry" }}".take(85), 40f, y, paint)
-                    y += 25f
-                    page.canvas.drawText("Quantity: ${entry.quantity}     Rate: ${rupees(entry.rate)}", 40f, y, paint)
-                    y += 50f
+                    y += 35f
                     paint.isFakeBoldText = true
-                    page.canvas.drawText("Total: ${rupees(entry.amount)}", 40f, y, paint)
+                    page.canvas.drawText("Item", 40f, y, paint)
+                    page.canvas.drawText("Qty", 300f, y, paint)
+                    page.canvas.drawText("Rate", 370f, y, paint)
+                    page.canvas.drawText("Amount", 465f, y, paint)
+                    paint.isFakeBoldText = false
+                    y += 22f
+                    val invoiceLines = db.getInvoiceLines(entry.id)
+                    if (invoiceLines.isNotEmpty()) {
+                        invoiceLines.forEach { line ->
+                            if (y > 760f) {
+                                document.finishPage(page)
+                                page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, document.pages.size + 1).create())
+                                y = 55f
+                                page.canvas.drawText("Invoice continued", 40f, y, paint)
+                                y += 30f
+                            }
+                            page.canvas.drawText(line.productName.take(38), 40f, y, paint)
+                            page.canvas.drawText(line.quantity.toString(), 300f, y, paint)
+                            page.canvas.drawText(rupees(line.rate), 370f, y, paint)
+                            page.canvas.drawText(rupees(line.quantity * line.rate), 465f, y, paint)
+                            y += 22f
+                        }
+                    } else if (entry.product.isNotBlank()) {
+                        page.canvas.drawText(entry.product.take(38), 40f, y, paint)
+                        page.canvas.drawText(entry.quantity.toString(), 300f, y, paint)
+                        page.canvas.drawText(rupees(entry.rate), 370f, y, paint)
+                        page.canvas.drawText(rupees(entry.amount), 465f, y, paint)
+                        y += 22f
+                    } else {
+                        page.canvas.drawText("Payment / account entry", 40f, y, paint)
+                        y += 22f
+                    }
+                    if (y > 735f) {
+                        document.finishPage(page)
+                        page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, document.pages.size + 1).create())
+                        y = 55f
+                    }
+                    y += 18f
+                    paint.isFakeBoldText = true
+                    page.canvas.drawText("Total: ${rupees(entry.amount)}", 390f, y, paint)
                     y += 25f
                     paint.isFakeBoldText = false
-                    page.canvas.drawText("Paid: ${rupees(entry.paid)}", 40f, y, paint)
+                    page.canvas.drawText("Paid: ${rupees(entry.paid)}", 390f, y, paint)
                     y += 25f
-                    page.canvas.drawText("Balance: ${rupees(entry.amount - entry.paid)}", 40f, y, paint)
+                    page.canvas.drawText("Balance: ${rupees(entry.amount - entry.paid)}", 390f, y, paint)
                     y += 35f
                     page.canvas.drawText("Note: ${entry.note}".take(85), 40f, y, paint)
                     document.finishPage(page)
