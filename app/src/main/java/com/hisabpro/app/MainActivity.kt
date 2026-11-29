@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -603,7 +605,7 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
     var businessAddress by remember { mutableStateOf(profile.getString("address", "") ?: "") }
     val totals = db.dashboard()
     val entries = db.getEntries()
-    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Business reports", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("Overview of recorded transactions", color = Color.Gray)
         Spacer(Modifier.height(10.dp))
