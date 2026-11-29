@@ -307,6 +307,14 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         }
     }
 
+    fun getInvoiceLines(entryId: Long): List<InvoiceLine> {
+        val lines = mutableListOf<InvoiceLine>()
+        readableDatabase.rawQuery("SELECT product_id,product_name,quantity,rate FROM entry_items WHERE entry_id=? ORDER BY id", arrayOf(entryId.toString())).use { c ->
+            while (c.moveToNext()) lines.add(InvoiceLine(if (c.isNull(0)) 0L else c.getLong(0), c.getString(1), c.getDouble(2), c.getDouble(3)))
+        }
+        return lines
+    }
+
     fun entriesForParty(partyName: String): List<LedgerEntry> {
         val list = mutableListOf<LedgerEntry>()
         readableDatabase.rawQuery(
