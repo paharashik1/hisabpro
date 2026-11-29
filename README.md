@@ -2,22 +2,23 @@
 
 HisabPro is an Android bookkeeping and billing app. GST billing is intentionally excluded.
 
-## Currently implemented
+## Implemented
 - Local SQLite storage for products, parties and transactions
-- Sales, purchases, returns, payment-in and payment-out entries
-- Stock updates for transactions and manual stock adjustments
+- Sales, purchases, sales returns, purchase returns, payment received and payment made
+- Automatic stock movement for transactions and manual stock adjustment
 - Customer and supplier ledgers
 - Dashboard totals, CSV export and PDF transaction receipts
-- Manual JSON backup and restore through Android's document picker (the user can choose Google Drive as the save location)
 - Business profile details for receipts
+- Firebase Google account sign-in
+- User-triggered backup to the app's private Google Drive folder and restore of the latest backup
+- Manual JSON backup and restore using Android's file picker
 
-## Still in development
-- Firebase Google sign-in and account-based access
-- Direct Google Drive integration and automatic/managed cloud backup
-- Multi-item invoices, richer product/party editing and expanded reports
-- Full device testing and release signing
+## Google setup required
+The Firebase project's Android configuration must contain a Web OAuth client ID. In Firebase Console, enable Google as an Authentication provider, configure the Android app's signing certificate fingerprints, and download the updated `google-services.json`. Enable the Google Drive API in the linked Google Cloud project. Until this is configured, the Google sign-in and Drive buttons cannot complete authentication.
+
+Drive backup is manual (the user taps Backup); automatic scheduled backup is not included.
 
 ## Build
-The GitHub Actions workflow builds a debug APK with JDK 17 and uploads it as the HisabPro-debug artifact.
+GitHub Actions builds a debug APK with JDK 17 and uploads it as the `HisabPro-debug` artifact. This debug APK is for testing, not a Play Store release build.
 
-Open this repository in Android Studio with JDK 17 and Android SDK 35 installed to build locally. The current debug APK is for testing; it is not a Play Store release build.
+Open this repository in Android Studio with JDK 17 and Android SDK 35 installed to build locally.
