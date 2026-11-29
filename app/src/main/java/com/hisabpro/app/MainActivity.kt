@@ -1,5 +1,6 @@
 package com.hisabpro.app
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -8,6 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -53,6 +59,36 @@ private fun HisabProApp(db: HisabDatabase) {
     var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val firebaseAuth = remember { FirebaseAuth.getInstance() }
+    var signedInEmail by remember { mutableStateOf(firebaseAuth.currentUser?.email) }
+    val googleSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            runCatching { task.getResult(ApiException::class.java) }
+                .onSuccess { account ->
+                    val credential = GoogleAuthProvider.getCredential(account.idToken, null)
+                    firebaseAuth.signInWithCredential(credential)
+                        .addOnSuccessListener {
+                            signedInEmail = firebaseAuth.currentUser?.email
+                            message = "Google account connected."
+                        }
+                        .addOnFailureListener { message = it.localizedMessage ?: "Firebase sign-in failed." }
+                }
+                .onFailure { message = it.localizedMessage ?: "Google sign-in cancelled or failed." }
+        }
+    }
+    val startGoogleSignIn: () -> Unit = {
+        val clientIdId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (clientIdId == 0) {
+            message = "Firebase setup pending: enable Google sign-in and add the Web OAuth client ID in Firebase Console, then download the updated google-services.json."
+        } else {
+            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(context.getString(clientIdId))
+                .requestEmail()
+                .build()
+            googleSignInLauncher.launch(GoogleSignIn.getClient(context, options).signInIntent)
+        }
+    }
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
             runCatching {
@@ -173,7 +209,7 @@ private fun HisabProApp(db: HisabDatabase) {
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) })
+                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); signedInEmail = null; message = "Google account signed out." })
                 }
             }
         }
@@ -538,7 +574,7 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
 }
 
 @Composable
-private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit) {
+private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit, signedInEmail: String?, onGoogleSignIn: () -> Unit, onGoogleSignOut: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showBusinessSettings by remember { mutableStateOf(false) }
     val profile = context.getSharedPreferences("business_profile", 0)
@@ -550,6 +586,19 @@ private fun ReportsScreen(db: HisabDatabase, modifier: Modifier, onExport: () ->
     Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
         Text("Business reports", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("Overview of recorded transactions", color = Color.Gray)
+        Spacer(Modifier.height(10.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Google account", fontWeight = FontWeight.Bold)
+                if (signedInEmail.isNullOrBlank()) {
+                    Text("Sign in to connect your Gmail account. Cloud backup setup is separate.", color = Color.Gray, fontSize = 12.sp)
+                    OutlinedButton(onClick = onGoogleSignIn, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
+                } else {
+                    Text(signedInEmail, color = Color.Gray)
+                    TextButton(onClick = onGoogleSignOut) { Text("Sign out") }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         SummaryCard("Sales total", rupees(totals["sales"] ?: 0.0), Color(0xFFE8F5E9), Modifier.fillMaxWidth())
         SummaryCard("Purchase total", rupees(totals["purchases"] ?: 0.0), Color(0xFFE3F2FD), Modifier.fillMaxWidth())
