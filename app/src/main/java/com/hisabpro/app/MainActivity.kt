@@ -233,9 +233,12 @@ private fun HisabProApp(db: HisabDatabase) {
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text("HisabPro", fontWeight = FontWeight.Bold)
-                            Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = "HisabPro logo", tint = Color(0xFF1565C0), modifier = Modifier.size(30.dp))
+                            Column {
+                                Text("HisabPro", fontWeight = FontWeight.Bold)
+                                Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                            }
                         }
                     },
                     actions = {
@@ -321,16 +324,6 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard("Products", products.size.toString(), Color.White, Modifier.weight(1f))
                 SummaryCard("Low stock", products.count { it.stock <= it.lowStock }.toString(), Color.White, Modifier.weight(1f))
-            }
-        }
-        item {
-            Text("Quick actions", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onNavigate(1) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add sale / purchase") }
-                    OutlinedButton(onClick = { onNavigate(2) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add product / stock") }
-                    OutlinedButton(onClick = { onNavigate(3) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add customer / supplier") }
-                }
             }
         }
         item { Text("Recent activity", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
