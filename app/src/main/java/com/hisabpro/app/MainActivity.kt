@@ -507,40 +507,100 @@ private fun TransactionDialog(db: HisabDatabase, type: String, initialParty: Str
 private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var adjustProduct by remember { mutableStateOf<Product?>(null) }
+    var selectedProduct by remember { mutableStateOf<Product?>(null) }
+    var editProduct by remember { mutableStateOf<Product?>(null) }
+    var partySearch by remember { mutableStateOf("") }
+    var refreshKey by remember { mutableIntStateOf(0) }
     val products = db.getProducts()
-    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Stock & products", fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("${products.size} products", color = Color.Gray)
+    if (selectedProduct == null) {
+        Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Stock & products", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("${products.size} products", color = Color.Gray)
+                }
+                Button(onClick = { showAdd = true }) { Text("＋ Add") }
             }
-            Button(onClick = { showAdd = true }) { Text("＋ Add") }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (products.isEmpty()) EmptyCard("Abhi koi product nahi hai. Add button dabayein.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(products) { p ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("Stock: ${p.stock}", fontWeight = FontWeight.SemiBold, color = if (p.stock <= p.lowStock) Color(0xFFC62828) else Color(0xFF2E7D32))
+            Spacer(Modifier.height(12.dp))
+            if (products.isEmpty()) EmptyCard("Abhi koi product nahi hai. Add button dabayein.")
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(products) { p ->
+                    Card(modifier = Modifier.clickable { selectedProduct = p; partySearch = "" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(p.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text("Qty: ${p.stock}", fontWeight = FontWeight.SemiBold, color = if (p.stock <= p.lowStock) Color(0xFFC62828) else Color(0xFF2E7D32))
+                                IconButton(onClick = { adjustProduct = p }) { Icon(Icons.Default.Tune, contentDescription = "Adjust stock") }
+                            }
+                            Text("MRP ${rupees(p.mrp)}  ·  PP ${rupees(p.cost)}  ·  SP ${rupees(p.price)}", fontSize = 12.sp, color = Color.Gray)
+                            Text("Category: ${p.category.ifBlank { "—" }}", fontSize = 11.sp, color = Color.Gray)
                         }
-                        Text("SKU: ${p.sku.ifBlank { "—" }}  ·  Sale: ${rupees(p.price)}  ·  Cost: ${rupees(p.cost)}", fontSize = 12.sp, color = Color.Gray)
-                        TextButton(onClick = { adjustProduct = p }) { Text("Adjust stock") }
+                    }
+                }
+            }
+        }
+    } else {
+        val current = db.getProducts().firstOrNull { it.id == selectedProduct!!.id } ?: selectedProduct!!
+        val movements = remember(current.id, partySearch, refreshKey) { db.productMovements(current.id, partySearch) }
+        Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selectedProduct = null }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+                Column(Modifier.weight(1f)) {
+                    Text(current.name, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(current.category.ifBlank { "Uncategorised" }, color = Color.Gray, fontSize = 12.sp)
+                }
+                IconButton(onClick = { editProduct = current }) { Icon(Icons.Default.Edit, contentDescription = "Edit item") }
+                IconButton(onClick = { adjustProduct = current }) { Icon(Icons.Default.Tune, contentDescription = "Adjust stock") }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Current stock: ${current.stock}", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) { Text("MRP", color = Color.Gray, fontSize = 11.sp); Text(rupees(current.mrp), fontWeight = FontWeight.SemiBold) }
+                        Column(Modifier.weight(1f)) { Text("Purchase (PP)", color = Color.Gray, fontSize = 11.sp); Text(rupees(current.cost), fontWeight = FontWeight.SemiBold) }
+                        Column(Modifier.weight(1f)) { Text("Sale (SP)", color = Color.Gray, fontSize = 11.sp); Text(rupees(current.price), fontWeight = FontWeight.SemiBold) }
+                    }
+                    Text("SKU: ${current.sku.ifBlank { "—" }}  ·  Low stock alert: ${current.lowStock}", color = Color.Gray, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Recent bills / party history", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(partySearch, { partySearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Search party") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, singleLine = true)
+            Spacer(Modifier.height(6.dp))
+            if (movements.isEmpty()) EmptyCard("Is item ka koi bill record nahi mila.")
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(movements) { movement ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(movement.party.ifBlank { "No party" }, fontWeight = FontWeight.SemiBold)
+                                Text("${movement.date} · ${movement.type.replace('_', ' ')}", color = Color.Gray, fontSize = 11.sp)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Qty ${movement.quantity}", fontWeight = FontWeight.Medium)
+                                Text("Rate ${rupees(movement.rate)}", color = Color.Gray, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    if (showAdd) AddProductDialog(onDismiss = { showAdd = false }, onSave = { name, sku, cost, price, stock, low ->
-        runCatching { db.addProduct(name, sku, cost, price, stock, low) }
+    if (showAdd) AddProductDialog(onDismiss = { showAdd = false }, onSave = { name, sku, category, cost, price, mrp, stock, low ->
+        runCatching { db.addProduct(name, sku, category, cost, price, mrp, stock, low) }
             .onSuccess { showAdd = false; onChanged(); onMessage("Product added.") }
             .onFailure { onMessage(it.message ?: "Could not add product.") }
     })
+    editProduct?.let { p ->
+        EditProductDialog(p, onDismiss = { editProduct = null }, onSave = { name, sku, category, cost, price, mrp, low ->
+            runCatching { db.updateProduct(p.id, name, sku, category, cost, price, mrp, low) }
+                .onSuccess { editProduct = null; selectedProduct = db.getProducts().firstOrNull { it.id == p.id }; onChanged(); onMessage("Product updated.") }
+                .onFailure { onMessage(it.message ?: "Product update failed.") }
+        })
+    }
     adjustProduct?.let { p ->
-        var delta by remember { mutableStateOf("1") }
-        var note by remember { mutableStateOf("Manual stock adjustment") }
+        var delta by remember(p.id) { mutableStateOf("1") }
+        var note by remember(p.id) { mutableStateOf("Manual stock adjustment") }
         AlertDialog(
             onDismissRequest = { adjustProduct = null },
             title = { Text("Adjust ${p.name}") },
@@ -551,7 +611,7 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
             } },
             confirmButton = { TextButton(onClick = {
                 runCatching { db.adjustStock(p.id, delta.toDouble(), note) }
-                    .onSuccess { adjustProduct = null; onChanged(); onMessage("Stock updated.") }
+                    .onSuccess { adjustProduct = null; onChanged(); refreshKey++; if (selectedProduct?.id == p.id) selectedProduct = db.getProducts().firstOrNull { it.id == p.id }; onMessage("Stock updated.") }
                     .onFailure { onMessage(it.message ?: "Stock update failed.") }
             }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { adjustProduct = null }) { Text("Cancel") } }
@@ -560,27 +620,53 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
 }
 
 @Composable
-private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Double,Double,Double,Double) -> Unit) {
+private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,String,Double,Double,Double,Double,Double) -> Unit) {
     var name by remember { mutableStateOf("") }
     var sku by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("0") }
     var price by remember { mutableStateOf("0") }
+    var mrp by remember { mutableStateOf("0") }
     var stock by remember { mutableStateOf("0") }
     var low by remember { mutableStateOf("0") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add product") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        text = { Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("Product name") }, singleLine = true)
-            OutlinedTextField(sku, { sku = it }, label = { Text("SKU / code (optional)") }, singleLine = true)
-            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase price (₹)") }, singleLine = true)
-            OutlinedTextField(price, { price = it }, label = { Text("Sale price (₹)") }, singleLine = true)
+            OutlinedTextField(category, { category = it }, label = { Text("Category") }, singleLine = true)
+            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase rate / PP (₹)") }, singleLine = true)
+            OutlinedTextField(price, { price = it }, label = { Text("Sale rate / SP (₹)") }, singleLine = true)
+            OutlinedTextField(mrp, { mrp = it }, label = { Text("MRP (₹)") }, singleLine = true)
             OutlinedTextField(stock, { stock = it }, label = { Text("Opening stock") }, singleLine = true)
+            OutlinedTextField(sku, { sku = it }, label = { Text("SKU / code (optional)") }, singleLine = true)
             OutlinedTextField(low, { low = it }, label = { Text("Low stock alert at") }, singleLine = true)
         } },
-        confirmButton = { TextButton(onClick = {
-            runCatching { onSave(name, sku, cost.toDouble(), price.toDouble(), stock.toDouble(), low.toDouble()) }
-        }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { runCatching { onSave(name, sku, category, cost.toDouble(), price.toDouble(), mrp.toDouble(), stock.toDouble(), low.toDouble()) } }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun EditProductDialog(p: Product, onDismiss: () -> Unit, onSave: (String,String,String,Double,Double,Double,Double) -> Unit) {
+    var name by remember(p.id) { mutableStateOf(p.name) }
+    var sku by remember(p.id) { mutableStateOf(p.sku) }
+    var category by remember(p.id) { mutableStateOf(p.category) }
+    var cost by remember(p.id) { mutableStateOf(p.cost.toString()) }
+    var price by remember(p.id) { mutableStateOf(p.price.toString()) }
+    var mrp by remember(p.id) { mutableStateOf(p.mrp.toString()) }
+    var low by remember(p.id) { mutableStateOf(p.lowStock.toString()) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Edit product") },
+        text = { Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Product name") })
+            OutlinedTextField(category, { category = it }, label = { Text("Category") })
+            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase rate / PP") })
+            OutlinedTextField(price, { price = it }, label = { Text("Sale rate / SP") })
+            OutlinedTextField(mrp, { mrp = it }, label = { Text("MRP") })
+            OutlinedTextField(sku, { sku = it }, label = { Text("SKU / code") })
+            OutlinedTextField(low, { low = it }, label = { Text("Low stock alert at") })
+        } },
+        confirmButton = { TextButton(onClick = { runCatching { onSave(name, sku, category, cost.toDouble(), price.toDouble(), mrp.toDouble(), low.toDouble()) } }) { Text("Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
