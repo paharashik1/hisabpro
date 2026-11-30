@@ -24,6 +24,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # Keep one debug signing key across CI runs so new APKs can update existing installs.
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: hisabpro-debug-signing-key-v1
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
