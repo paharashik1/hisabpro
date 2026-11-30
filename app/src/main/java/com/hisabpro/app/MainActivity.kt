@@ -58,6 +58,7 @@ private fun rupees(value: Double) = money.format(value)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HisabProApp(db: HisabDatabase) {
+    LaunchedEffect(Unit) { db.purgeExpiredDeletedEntries() }
     var tab by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -253,7 +254,8 @@ private fun HisabProApp(db: HisabDatabase) {
                         "Sales" to Icons.Default.ReceiptLong,
                         "Stock" to Icons.Default.Inventory2,
                         "Parties" to Icons.Default.People,
-                        "Reports" to Icons.Default.Assessment
+                        "Reports" to Icons.Default.Assessment,
+                        "More" to Icons.Default.MoreVert
                     )
                     items.forEachIndexed { index, item ->
                         NavigationBarItem(
@@ -272,7 +274,8 @@ private fun HisabProApp(db: HisabDatabase) {
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
+                    4 -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
+                    else -> MoreScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                 }
             }
         }
@@ -291,6 +294,43 @@ private fun HisabProApp(db: HisabDatabase) {
             },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun MoreScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+    var refresh by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableStateOf<LedgerEntry?>(null) }
+    val deleted = remember(refresh) { db.getDeletedEntries() }
+    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+        Text("More", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Recycle Bin · deleted bills and payments", color = Color.Gray)
+        Spacer(Modifier.height(12.dp))
+        if (deleted.isEmpty()) EmptyCard("Recycle Bin khali hai.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(deleted) { entry ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.party.ifBlank { entry.type.replace('_',' ') }, fontWeight = FontWeight.SemiBold)
+                            Text("${entry.date} · ${entry.type.replace('_',' ')}", color = Color.Gray, fontSize = 11.sp)
+                            Text(rupees(entry.amount), fontWeight = FontWeight.Medium)
+                        }
+                        TextButton(onClick = { selected = entry }) { Text("Details") }
+                        TextButton(onClick = {
+                            runCatching { db.restoreDeletedEntry(entry.id) }
+                                .onSuccess { refresh++; onChanged(); onMessage("Transaction restored.") }
+                                .onFailure { onMessage(it.message ?: "Restore failed.") }
+                        }) { Text("Restore") }
+                    }
+                }
+            }
+        }
+    }
+    selected?.let { entry ->
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text("Deleted transaction") },
+            text = { Text("Type: ${entry.type.replace('_',' ')}\nParty: ${entry.party}\nDate: ${entry.date}\nAmount: ${rupees(entry.amount)}\nThis item will be permanently deleted after 30 days.") },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } })
     }
 }
 
