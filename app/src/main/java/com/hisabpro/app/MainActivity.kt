@@ -7,6 +7,7 @@ import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -60,6 +61,8 @@ private fun rupees(value: Double) = money.format(value)
 private fun HisabProApp(db: HisabDatabase) {
     LaunchedEffect(Unit) { db.purgeExpiredDeletedEntries() }
     var tab by remember { mutableIntStateOf(0) }
+    val tabBackStack = remember { mutableStateListOf<Int>() }
+    var showExitDialog by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var partyDueFilter by remember { mutableStateOf("ALL") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -67,6 +70,21 @@ private fun HisabProApp(db: HisabDatabase) {
     var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun navigateTo(destination: Int) {
+        if (destination != tab) {
+            tabBackStack.add(tab)
+            tab = destination
+        }
+    }
+    BackHandler(enabled = !showExitDialog) {
+        if (tabBackStack.isNotEmpty()) {
+            tab = tabBackStack.removeAt(tabBackStack.lastIndex)
+        } else if (tab != 0) {
+            tab = 0
+        } else {
+            showExitDialog = true
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
     var signedInEmail by remember { mutableStateOf(firebaseAuth.currentUser?.email) }
@@ -261,7 +279,7 @@ private fun HisabProApp(db: HisabDatabase) {
                     items.forEachIndexed { index, item ->
                         NavigationBarItem(
                             selected = tab == index,
-                            onClick = { tab = index },
+                            onClick = { navigateTo(index) },
                             icon = { Icon(item.second, contentDescription = item.first) },
                             label = { Text(item.first) }
                         )
@@ -271,7 +289,7 @@ private fun HisabProApp(db: HisabDatabase) {
         ) { padding ->
             key(refresh) {
                 when (tab) {
-                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { destination, dueFilter -> partyDueFilter = dueFilter; tab = destination })
+                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { destination, dueFilter -> partyDueFilter = dueFilter; navigateTo(destination) })
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                     3 -> PartiesScreen(db, Modifier.padding(padding), initialDueFilter = partyDueFilter, onChanged = { refresh++ }, onMessage = { message = it })
@@ -280,6 +298,19 @@ private fun HisabProApp(db: HisabDatabase) {
                 }
             }
         }
+    }
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Exit HisabPro?") },
+            text = { Text("Kya aap app band karna chahte hain?") },
+            confirmButton = {
+                TextButton(onClick = { showExitDialog = false; (context as? Activity)?.finish() }) { Text("Yes, exit") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) { Text("Stay in app") }
+            }
+        )
     }
     pendingRestore?.let { backupData ->
         AlertDialog(
@@ -732,6 +763,15 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, initialDueFilte
     var transactionToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
     var showTransactionForm by remember { mutableStateOf(false) }
     var newTransactionType by remember { mutableStateOf("SALE") }
+    BackHandler(enabled = showAdd || transactionToDelete != null || showTransactionForm || transactionToView != null || selectedParty != null) {
+        when {
+            showAdd -> showAdd = false
+            transactionToDelete != null -> transactionToDelete = null
+            showTransactionForm -> showTransactionForm = false
+            transactionToView != null -> transactionToView = null
+            selectedParty != null -> selectedParty = null
+        }
+    }
     val parties = db.getParties()
     if (selectedParty == null) {
         Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
