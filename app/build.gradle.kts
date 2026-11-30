@@ -11,8 +11,9 @@ android {
         applicationId = "com.paharashik1.hisabpro"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // GitHub Actions run numbers increase on each build, allowing in-place upgrades.
+        versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 2
+        versionName = "1.0.${providers.environmentVariable("GITHUB_RUN_NUMBER").orNull ?: "2"}"
     }
     buildFeatures { compose = true }
     compileOptions {
