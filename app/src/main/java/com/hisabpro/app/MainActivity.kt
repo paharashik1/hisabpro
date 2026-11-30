@@ -233,9 +233,12 @@ private fun HisabProApp(db: HisabDatabase) {
             topBar = {
                 TopAppBar(
                     title = {
-                        Column {
-                            Text("HisabPro", fontWeight = FontWeight.Bold)
-                            Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = "HisabPro logo", tint = Color(0xFF1565C0), modifier = Modifier.size(30.dp))
+                            Column {
+                                Text("HisabPro", fontWeight = FontWeight.Bold)
+                                Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                            }
                         }
                     },
                     actions = {
@@ -323,16 +326,6 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
                 SummaryCard("Low stock", products.count { it.stock <= it.lowStock }.toString(), Color.White, Modifier.weight(1f))
             }
         }
-        item {
-            Text("Quick actions", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onNavigate(1) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add sale / purchase") }
-                    OutlinedButton(onClick = { onNavigate(2) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add product / stock") }
-                    OutlinedButton(onClick = { onNavigate(3) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add customer / supplier") }
-                }
-            }
-        }
         item { Text("Recent activity", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         if (entries.isEmpty()) {
             item { EmptyCard("Abhi koi transaction nahi hai.") }
@@ -401,11 +394,11 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
 }
 
 @Composable
-private fun TransactionDialog(db: HisabDatabase, type: String, onDismiss: () -> Unit, onSave: () -> Unit, onError: (String) -> Unit) {
+private fun TransactionDialog(db: HisabDatabase, type: String, initialParty: String? = null, onDismiss: () -> Unit, onSave: () -> Unit, onError: (String) -> Unit) {
     val products = db.getProducts()
     val parties = db.getParties()
     var selectedProductId by remember { mutableStateOf(products.firstOrNull()?.id ?: 0L) }
-    var party by remember { mutableStateOf(parties.firstOrNull()?.name ?: "") }
+    var party by remember(initialParty) { mutableStateOf(initialParty ?: parties.firstOrNull()?.name ?: "") }
     var quantity by remember { mutableStateOf("1") }
     var rate by remember { mutableStateOf(products.firstOrNull()?.let { if (type == "PURCHASE" || type == "PURCHASE_RETURN") it.cost else it.price }?.toString() ?: "0") }
     var paid by remember { mutableStateOf("0") }
@@ -596,59 +589,97 @@ private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Doubl
 private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var selectedParty by remember { mutableStateOf<Party?>(null) }
+    var transactionToView by remember { mutableStateOf<LedgerEntry?>(null) }
+    var transactionToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
+    var showTransactionForm by remember { mutableStateOf(false) }
+    var newTransactionType by remember { mutableStateOf("SALE") }
     val parties = db.getParties()
-    Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Customers & suppliers", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("${parties.size} parties", color = Color.Gray)
+    if (selectedParty == null) {
+        Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Customers & suppliers", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("${parties.size} parties", color = Color.Gray)
+                }
+                Button(onClick = { showAdd = true }) { Text("＋ Add") }
             }
-            Button(onClick = { showAdd = true }) { Text("＋ Add") }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (parties.isEmpty()) EmptyCard("Customer ya supplier add karne ke liye Add dabayein.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(parties) { p ->
-                Card(modifier = Modifier.clickable { selectedParty = p }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text(p.name, fontWeight = FontWeight.Bold)
-                        Text("${p.kind}  ·  ${p.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            if (parties.isEmpty()) EmptyCard("Customer ya supplier add karne ke liye Add dabayein.")
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(parties) { p ->
+                    Card(modifier = Modifier.clickable { selectedParty = p }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Text(p.name, fontWeight = FontWeight.Bold)
+                            Text("${p.kind}  ·  ${p.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 13.sp)
+                            Text("Ledger aur transactions dekhne ke liye kholein", color = Color(0xFF1565C0), fontSize = 11.sp)
+                        }
                     }
                 }
             }
         }
-    }
-    selectedParty?.let { party ->
+    } else {
+        val party = selectedParty!!
         val statement = db.entriesForParty(party.name)
-        AlertDialog(
-            onDismissRequest = { selectedParty = null },
-            title = { Text("${party.name} - Ledger") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val balance = statement.sumOf { row ->
-                        when (row.type) {
-                            "SALE" -> row.amount - row.paid
-                            "SALE_RETURN", "PAYMENT_IN" -> -row.amount
-                            "PURCHASE" -> -(row.amount - row.paid)
-                            "PURCHASE_RETURN", "PAYMENT_OUT" -> row.amount
-                            else -> 0.0
-                        }
-                    }
-                    Text("Net balance: ${rupees(balance)}", fontWeight = FontWeight.Bold)
-                    if (statement.isEmpty()) Text("No entries for this party yet.")
-                    else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(statement) { row ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                Text("${row.type.replace('_', ' ')} · ${rupees(row.amount)}", fontWeight = FontWeight.SemiBold)
-                                Text("${row.date} · Paid ${rupees(row.paid)}", fontSize = 11.sp, color = Color.Gray)
-                                Divider()
-                            }
+        val balance = statement.sumOf { row ->
+            when (row.type) {
+                "SALE" -> row.amount - row.paid
+                "SALE_RETURN", "PAYMENT_IN" -> -row.amount
+                "PURCHASE" -> -(row.amount - row.paid)
+                "PURCHASE_RETURN", "PAYMENT_OUT" -> row.amount
+                else -> 0.0
+            }
+        }
+        val isCustomer = party.kind.equals("CUSTOMER", true)
+        Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selectedParty = null }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
+                Column(Modifier.weight(1f)) {
+                    Text(party.name, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("${party.kind} · ${party.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text(if (balance >= 0) "Total outstanding · Aapko lena hai" else "Total outstanding · Aapko dena hai", color = Color.Gray, fontSize = 12.sp)
+                    Text(rupees(kotlin.math.abs(balance)), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = if (balance >= 0) Color(0xFF2E7D32) else Color(0xFFC62828))
+                    Text("${statement.size} transactions", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { newTransactionType = if (isCustomer) "SALE" else "PURCHASE"; showTransactionForm = true }, modifier = Modifier.weight(1f)) {
+                    Text(if (isCustomer) "＋ Sale" else "＋ Purchase")
+                }
+                OutlinedButton(onClick = { newTransactionType = if (isCustomer) "PAYMENT_IN" else "PAYMENT_OUT"; showTransactionForm = true }, modifier = Modifier.weight(1f)) {
+                    Text(if (isCustomer) "＋ Payment in" else "＋ Payment out")
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Transaction history", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Date", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("Type", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("Amount", color = Color.Gray, fontSize = 11.sp)
+            }
+            if (statement.isEmpty()) EmptyCard("Is party ka abhi koi transaction nahi hai.")
+            else LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(statement) { row ->
+                    Card(modifier = Modifier.clickable { transactionToView = row }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.date, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            Text(when(row.type) {
+                                "SALE" -> "Sale invoice"; "PURCHASE" -> "Purchase invoice"
+                                "PAYMENT_IN" -> "Payment in"; "PAYMENT_OUT" -> "Payment out"
+                                "SALE_RETURN" -> "Sales return"; "PURCHASE_RETURN" -> "Purchase return"
+                                else -> row.type.replace('_', ' ')
+                            }, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            Text(rupees(row.amount), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { selectedParty = null }) { Text("Close") } }
-        )
+            }
+        }
     }
     if (showAdd) {
         var name by remember { mutableStateOf("") }
@@ -673,6 +704,110 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
             }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
         )
+    }
+    transactionToView?.let { entry ->
+        val isInvoice = entry.type in listOf("SALE", "PURCHASE", "SALE_RETURN", "PURCHASE_RETURN")
+        var editMode by remember(entry.id) { mutableStateOf(false) }
+        var amount by remember(entry.id) { mutableStateOf(entry.amount.toString()) }
+        var paid by remember(entry.id) { mutableStateOf(entry.paid.toString()) }
+        var note by remember(entry.id) { mutableStateOf(entry.note) }
+        val invoiceLines = remember(entry.id) { mutableStateListOf<InvoiceLine>().apply { addAll(db.getInvoiceLines(entry.id)) } }
+        val products = db.getProducts()
+        var showProductPicker by remember(entry.id) { mutableStateOf(false) }
+        val invoiceTotal = invoiceLines.sumOf { it.quantity * it.rate }
+        AlertDialog(
+            onDismissRequest = { transactionToView = null },
+            title = { Text(if (editMode) "Edit transaction" else "Transaction details") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Type: ${entry.type.replace('_', ' ')}")
+                    Text("Date: ${entry.date}")
+                    Text("Party: ${entry.party}")
+                    if (isInvoice) {
+                        Text("Invoice items", fontWeight = FontWeight.Bold)
+                        if (invoiceLines.isEmpty()) Text(entry.itemsSummary.ifBlank { "No item details stored." }, color = Color.Gray)
+                        invoiceLines.forEachIndexed { index, line ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF6F7F9))) {
+                                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(line.productName, fontWeight = FontWeight.SemiBold)
+                                    if (editMode) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            var qtyText by remember(entry.id, index) { mutableStateOf(line.quantity.toString()) }
+                                            var rateText by remember(entry.id, index) { mutableStateOf(line.rate.toString()) }
+                                            OutlinedTextField(qtyText, { qtyText = it; it.toDoubleOrNull()?.let { q -> invoiceLines[index] = invoiceLines[index].copy(quantity = q) } }, label = { Text("Qty") }, modifier = Modifier.weight(1f), singleLine = true)
+                                            OutlinedTextField(rateText, { rateText = it; it.toDoubleOrNull()?.let { rateValue -> invoiceLines[index] = invoiceLines[index].copy(rate = rateValue) } }, label = { Text("Rate ₹") }, modifier = Modifier.weight(1f), singleLine = true)
+                                        }
+                                        TextButton(onClick = { invoiceLines.removeAt(index) }) { Text("Remove item") }
+                                    } else {
+                                        Text("${line.quantity} × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}", fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
+                        }
+                        if (editMode) {
+                            Box {
+                                OutlinedButton(onClick = { showProductPicker = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add product") }
+                                DropdownMenu(expanded = showProductPicker, onDismissRequest = { showProductPicker = false }) {
+                                    products.forEach { product ->
+                                        DropdownMenuItem(text = { Text("${product.name} · Stock ${product.stock}") }, onClick = {
+                                            invoiceLines.add(InvoiceLine(product.id, product.name, 1.0, if (entry.type == "PURCHASE" || entry.type == "PURCHASE_RETURN") product.cost else product.price))
+                                            showProductPicker = false
+                                        })
+                                    }
+                                }
+                            }
+                            Text("Updated invoice total: ${rupees(invoiceTotal)}", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (editMode) {
+                        if (!isInvoice) OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₹)") }, singleLine = true)
+                        if (entry.type != "PAYMENT_IN" && entry.type != "PAYMENT_OUT") {
+                            OutlinedTextField(paid, { paid = it }, label = { Text("Paid (₹)") }, singleLine = true)
+                        }
+                        OutlinedTextField(note, { note = it }, label = { Text("Note") })
+                    } else {
+                        Text("Amount: ${rupees(entry.amount)}", fontWeight = FontWeight.Bold)
+                        Text("Paid: ${rupees(entry.paid)}")
+                        Text("Balance: ${rupees(entry.amount - entry.paid)}")
+                        if (entry.note.isNotBlank()) Text("Note: ${entry.note}")
+                    }
+                }
+            },
+            confirmButton = {
+                if (editMode) TextButton(onClick = {
+                    runCatching {
+                        if (isInvoice) db.updateMultiTransaction(entry.id, invoiceLines.toList(), paid.toDouble(), note)
+                        else db.updateEntryDetails(entry.id, amount.toDouble(), paid.toDouble(), note)
+                    }.onSuccess { transactionToView = null; onChanged(); onMessage("Transaction updated.") }
+                        .onFailure { onMessage(it.message ?: "Update failed.") }
+                }) { Text("Save changes") }
+                else TextButton(onClick = { editMode = true }) { Text("Edit") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { transactionToDelete = entry; transactionToView = null }) { Text("Delete", color = Color.Red) }
+                    TextButton(onClick = { transactionToView = null }) { Text("Close") }
+                }
+            }
+        )
+    }
+    transactionToDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { transactionToDelete = null },
+            title = { Text("Delete transaction?") },
+            text = { Text("Is transaction ko delete karne par linked stock movement reverse ho jayega.") },
+            confirmButton = { TextButton(onClick = {
+                runCatching { db.deleteEntry(entry.id) }
+                    .onSuccess { transactionToDelete = null; onChanged(); onMessage("Transaction deleted.") }
+                    .onFailure { transactionToDelete = null; onMessage(it.message ?: "Delete failed.") }
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { transactionToDelete = null }) { Text("Cancel") } }
+        )
+    }
+    if (showTransactionForm) {
+        TransactionDialog(db, newTransactionType, initialParty = selectedParty?.name, onDismiss = { showTransactionForm = false }, onSave = {
+            showTransactionForm = false; onChanged(); onMessage("Transaction saved.")
+        }, onError = onMessage)
     }
 }
 

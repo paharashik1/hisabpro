@@ -331,6 +331,73 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         return list
     }
 
+    fun getInvoiceLines(entryId: Long): List<InvoiceLine> {
+        val result = mutableListOf<InvoiceLine>()
+        readableDatabase.rawQuery(
+            "SELECT product_id,product_name,quantity,rate FROM entry_items WHERE entry_id=? ORDER BY id",
+            arrayOf(entryId.toString())
+        ).use { c ->
+            while (c.moveToNext()) result.add(InvoiceLine(if (c.isNull(0)) 0L else c.getLong(0), c.getString(1), c.getDouble(2), c.getDouble(3)))
+        }
+        return result
+    }
+
+    fun updateMultiTransaction(entryId: Long, lines: List<InvoiceLine>, paid: Double, note: String) {
+        require(lines.isNotEmpty()) { "Invoice mein kam se kam ek item hona chahiye." }
+        require(lines.all { it.productId > 0 && it.quantity > 0 && it.rate >= 0 }) { "Product, quantity aur rate check karein." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val type = db.rawQuery("SELECT type FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
+                require(c.moveToFirst()) { "Transaction nahi mila." }; c.getString(0)
+            }
+            require(type in listOf("SALE", "PURCHASE", "SALE_RETURN", "PURCHASE_RETURN")) { "Ye invoice type edit nahi ho sakta." }
+            val oldLines = mutableListOf<InvoiceLine>()
+            db.rawQuery("SELECT product_id,product_name,quantity,rate FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { c ->
+                while (c.moveToNext()) oldLines.add(InvoiceLine(if (c.isNull(0)) 0L else c.getLong(0), c.getString(1), c.getDouble(2), c.getDouble(3)))
+            }
+            val effect = when (type) { "SALE", "PURCHASE_RETURN" -> -1.0; else -> 1.0 }
+            val stockDeltas = mutableMapOf<Long, Double>()
+            oldLines.forEach { stockDeltas[it.productId] = (stockDeltas[it.productId] ?: 0.0) - effect * it.quantity }
+            lines.forEach { stockDeltas[it.productId] = (stockDeltas[it.productId] ?: 0.0) + effect * it.quantity }
+            stockDeltas.forEach { (productId, delta) ->
+                val stock = db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(productId.toString())).use { c ->
+                    require(c.moveToFirst()) { "Invoice ka ek product ab available nahi hai." }; c.getDouble(0)
+                }
+                require(stock + delta >= 0) { "Is edit ke liye stock enough nahi hai." }
+            }
+            stockDeltas.forEach { (productId, delta) ->
+                if (delta != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, productId))
+            }
+            db.delete("entry_items", "entry_id=?", arrayOf(entryId.toString()))
+            lines.forEach { line ->
+                val values = ContentValues().apply {
+                    put("entry_id", entryId); put("product_id", line.productId); put("product_name", line.productName)
+                    put("quantity", line.quantity); put("rate", line.rate)
+                }
+                db.insertOrThrow("entry_items", null, values)
+            }
+            val total = lines.sumOf { it.quantity * it.rate }
+            require(paid >= 0 && paid <= total) { "Paid amount invoice total se zyada nahi ho sakta." }
+            val values = ContentValues().apply { put("amount", total); put("paid", paid); put("note", note.trim()) }
+            db.update("entries", values, "id=?", arrayOf(entryId.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun updateEntryDetails(entryId: Long, amount: Double, paid: Double, note: String) {
+        require(amount > 0 && paid >= 0 && paid <= amount) { "Amount aur paid value sahi enter karein." }
+        val db = writableDatabase
+        val type = db.rawQuery("SELECT type FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
+            require(c.moveToFirst()) { "Transaction nahi mila." }; c.getString(0)
+        }
+        val finalPaid = if (type == "PAYMENT_IN" || type == "PAYMENT_OUT") amount else paid
+        val values = ContentValues().apply {
+            put("amount", amount); put("paid", finalPaid); put("note", note.trim())
+        }
+        db.update("entries", values, "id=?", arrayOf(entryId.toString()))
+    }
+
     fun deleteEntry(entryId: Long) {
         val db = writableDatabase
         db.beginTransaction()
