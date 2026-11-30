@@ -383,3 +383,4 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         } finally { db.endTransaction() }
         queueAutoBackup()
     }
+}
