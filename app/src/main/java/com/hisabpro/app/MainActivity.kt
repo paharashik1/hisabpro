@@ -285,7 +285,7 @@ private fun HisabProApp(db: HisabDatabase) {
                 Box(Modifier.weight(1f)) {
                     key(refresh) {
                         when (tab) {
-                            0 -> HomeScreen(db, Modifier.fillMaxSize(), onNavigate = { tab = it })
+                            0 -> HomeScreen(db, Modifier.fillMaxSize())
                             1 -> TransactionsScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                             2 -> StockScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it })
                             3 -> PartiesScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it })
@@ -314,7 +314,7 @@ private fun HisabProApp(db: HisabDatabase) {
 }
 
 @Composable
-private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) -> Unit) {
+private fun HomeScreen(db: HisabDatabase, modifier: Modifier) {
     val totals = db.dashboard()
     val products = db.getProducts()
     val entries = db.getEntries()
@@ -343,16 +343,6 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard("Products", products.size.toString(), Color.White, Modifier.weight(1f))
                 SummaryCard("Low stock", products.count { it.stock <= it.lowStock }.toString(), Color.White, Modifier.weight(1f))
-            }
-        }
-        item {
-            Text("Quick actions", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onNavigate(1) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add sale / purchase") }
-                    OutlinedButton(onClick = { onNavigate(2) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add product / stock") }
-                    OutlinedButton(onClick = { onNavigate(3) }, modifier = Modifier.fillMaxWidth()) { Text("＋  Add customer / supplier") }
-                }
             }
         }
         item { Text("Recent activity", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
