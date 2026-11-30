@@ -744,9 +744,15 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, initialDueFilte
                     FilterChip(selected = partyFilter == "ALL", onClick = { partyFilter = "ALL" }, label = { Text("All") })
                     FilterChip(selected = partyFilter == "CUSTOMER", onClick = { partyFilter = "CUSTOMER" }, label = { Text("Customers") })
                     FilterChip(selected = partyFilter == "SUPPLIER", onClick = { partyFilter = "SUPPLIER" }, label = { Text("Suppliers") })
+                    FilterChip(selected = partyFilter == "RECEIVE", onClick = { partyFilter = "RECEIVE" }, label = { Text("To collect") })
+                    FilterChip(selected = partyFilter == "PAY", onClick = { partyFilter = "PAY" }, label = { Text("To pay") })
                 }
                 val filteredParties = parties.filter { p ->
-                    (partyFilter == "ALL" || p.kind.equals(partyFilter, true)) &&
+                    (partyFilter == "ALL" ||
+                     (partyFilter == "CUSTOMER" && p.kind.equals("CUSTOMER", true)) ||
+                     (partyFilter == "SUPPLIER" && p.kind.equals("SUPPLIER", true)) ||
+                     (partyFilter == "RECEIVE" && p.kind.equals("CUSTOMER", true) && db.entriesForParty(p.name).sumOf { e -> when(e.type) { "SALE" -> e.amount-e.paid; "SALE_RETURN", "PAYMENT_IN" -> -e.amount; else -> 0.0 } } > 0) ||
+                     (partyFilter == "PAY" && p.kind.equals("SUPPLIER", true) && db.entriesForParty(p.name).sumOf { e -> when(e.type) { "PURCHASE" -> e.amount-e.paid; "PURCHASE_RETURN", "PAYMENT_OUT" -> -e.amount; else -> 0.0 } } > 0)) &&
                     (p.name.contains(partySearch, true) || p.phone.contains(partySearch, true))
                 }
                 Text("${filteredParties.size} / ${parties.size} parties", color = Color.Gray, fontSize = 11.sp)
@@ -756,7 +762,11 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, initialDueFilte
                 Spacer(Modifier.weight(1f))
             } else {
                 val filteredParties = parties.filter { p ->
-                    (partyFilter == "ALL" || p.kind.equals(partyFilter, true)) &&
+                    (partyFilter == "ALL" ||
+                     (partyFilter == "CUSTOMER" && p.kind.equals("CUSTOMER", true)) ||
+                     (partyFilter == "SUPPLIER" && p.kind.equals("SUPPLIER", true)) ||
+                     (partyFilter == "RECEIVE" && p.kind.equals("CUSTOMER", true) && db.entriesForParty(p.name).sumOf { e -> when(e.type) { "SALE" -> e.amount-e.paid; "SALE_RETURN", "PAYMENT_IN" -> -e.amount; else -> 0.0 } } > 0) ||
+                     (partyFilter == "PAY" && p.kind.equals("SUPPLIER", true) && db.entriesForParty(p.name).sumOf { e -> when(e.type) { "PURCHASE" -> e.amount-e.paid; "PURCHASE_RETURN", "PAYMENT_OUT" -> -e.amount; else -> 0.0 } } > 0)) &&
                     (p.name.contains(partySearch, true) || p.phone.contains(partySearch, true))
                 }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
