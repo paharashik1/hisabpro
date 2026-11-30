@@ -14,11 +14,11 @@ data class Party(val id: Long, val name: String, val phone: String, val kind: St
 data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0, val itemsSummary: String = "")
 data class InvoiceLine(val productId: Long, val productName: String, val quantity: Double, val rate: Double)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 5) {
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0, category TEXT NOT NULL DEFAULT '', mrp REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0, product_id INTEGER)")
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0, product_id INTEGER, is_deleted INTEGER NOT NULL DEFAULT 0, deleted_at TEXT)")
         db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -36,6 +36,10 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         if (oldVersion < 5) {
             db.execSQL("ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE products ADD COLUMN mrp REAL NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE entries ADD COLUMN deleted_at TEXT")
         }
     }
 
@@ -59,7 +63,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
 
     fun getEntries(): List<LedgerEntry> {
         val list = mutableListOf<LedgerEntry>()
-        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), '') FROM entries ORDER BY id DESC LIMIT 500", null).use { c ->
+        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), '') FROM entries WHERE is_deleted=0 ORDER BY id DESC LIMIT 500", null).use { c ->
             while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9), c.getString(10)))
         }
         return list
@@ -90,10 +94,10 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             """SELECT date,type,party,quantity,rate FROM (
                  SELECT e.date AS date,e.type AS type,e.party AS party,ii.quantity AS quantity,ii.rate AS rate,e.id AS sort_id
                  FROM entry_items ii JOIN entries e ON e.id=ii.entry_id
-                 WHERE ii.product_id=? AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
+                 WHERE ii.product_id=? AND e.is_deleted=0 AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
                  UNION ALL
                  SELECT e.date,e.type,e.party,e.quantity,e.rate,e.id
-                 FROM entries e WHERE e.product_id=? AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
+                 FROM entries e WHERE e.product_id=? AND e.is_deleted=0 AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
                ) WHERE party LIKE ? ORDER BY sort_id DESC LIMIT 100""",
             arrayOf(productId.toString(), productId.toString(), pattern)
         ).use { c ->
@@ -220,7 +224,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
 
     fun dashboard(): Map<String, Double> {
         val result = mutableMapOf("sales" to 0.0, "purchases" to 0.0, "receivable" to 0.0, "payable" to 0.0)
-        readableDatabase.rawQuery("SELECT type, SUM(amount), SUM(paid) FROM entries GROUP BY type", null).use { c ->
+        readableDatabase.rawQuery("SELECT type, SUM(amount), SUM(paid) FROM entries WHERE is_deleted=0 GROUP BY type", null).use { c ->
             while (c.moveToNext()) {
                 val type = c.getString(0); val amount = c.getDouble(1); val paid = c.getDouble(2)
                 when (type) {
@@ -231,6 +235,13 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                     "PURCHASE_RETURN" -> result["payable"] = (result["payable"] ?: 0.0) - amount
                     "PAYMENT_OUT" -> result["payable"] = (result["payable"] ?: 0.0) - amount
                 }
+            }
+        }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        readableDatabase.rawQuery("SELECT type,COALESCE(SUM(amount),0) FROM entries WHERE is_deleted=0 AND substr(date,1,10)=? GROUP BY type", arrayOf(today)).use { c ->
+            while (c.moveToNext()) when (c.getString(0)) {
+                "SALE" -> result["todaySales"] = c.getDouble(1)
+                "PURCHASE" -> result["todayPurchases"] = c.getDouble(1)
             }
         }
         return result
@@ -358,7 +369,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     fun entriesForParty(partyName: String): List<LedgerEntry> {
         val list = mutableListOf<LedgerEntry>()
         readableDatabase.rawQuery(
-            "SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries WHERE party=? ORDER BY id DESC",
+            "SELECT id,type,party,amount,paid,date,note,product,quantity,rate FROM entries WHERE party=? AND is_deleted=0 ORDER BY id DESC",
             arrayOf(partyName)
         ).use { c ->
             while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9)))
@@ -422,46 +433,30 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         db.update("entries", values, "id=?", arrayOf(entryId.toString()))
     }
 
-    fun deleteEntry(entryId: Long) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val multiItems = mutableListOf<Pair<Long, Double>>()
-            db.rawQuery("SELECT product_id,quantity FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { items ->
-                while (items.moveToNext()) if (!items.isNull(0)) multiItems.add(items.getLong(0) to items.getDouble(1))
-            }
-            if (multiItems.isNotEmpty()) {
-                val type = db.rawQuery("SELECT type FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c -> if (c.moveToFirst()) c.getString(0) else "" }
-                val sign = when (type) { "SALE", "PURCHASE_RETURN" -> 1.0; "PURCHASE", "SALE_RETURN" -> -1.0; else -> 0.0 }
-                multiItems.forEach { (productId, quantity) ->
-                    if (sign != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(sign * quantity, productId))
-                }
-            }
-            db.rawQuery("SELECT type,product,quantity,product_id FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
-                if (c.moveToFirst()) {
-                    val type = c.getString(0)
-                    val productName = c.getString(1)
-                    val quantity = c.getDouble(2)
-                    val productId = if (c.isNull(3)) null else c.getLong(3)
-                    val delta = when (type) {
-                        "SALE", "PURCHASE_RETURN" -> quantity
-                        "PURCHASE", "SALE_RETURN" -> -quantity
-                        "ADJUSTMENT" -> -quantity
-                        else -> 0.0
-                    }
-                    if (delta != 0.0) {
-                        if (productId != null) {
-                            db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, productId))
-                        } else if (productName.isNotBlank()) {
-                            // Backward compatibility for entries created before product IDs were stored.
-                            db.execSQL("UPDATE products SET stock=stock+? WHERE id=(SELECT id FROM products WHERE name=? ORDER BY id LIMIT 1)", arrayOf(delta, productName))
-                        }
-                    }
-                }
-            }
-            db.delete("entry_items", "entry_id=?", arrayOf(entryId.toString()))
-            db.delete("entries", "id=?", arrayOf(entryId.toString()))
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+    fun getDeletedEntries(): List<LedgerEntry> {
+        val list = mutableListOf<LedgerEntry>()
+        readableDatabase.rawQuery("SELECT id,type,party,amount,paid,date,note,product,quantity,rate,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), '') FROM entries WHERE is_deleted=1 ORDER BY deleted_at DESC", null).use { c ->
+            while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0),c.getString(1),c.getString(2),c.getDouble(3),c.getDouble(4),c.getString(5),c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10)))
+        }
+        return list
     }
-}
+
+    fun restoreDeletedEntry(entryId: Long) {
+        val values = ContentValues().apply { put("is_deleted", 0); putNull("deleted_at") }
+        require(writableDatabase.update("entries", values, "id=? AND is_deleted=1", arrayOf(entryId.toString())) == 1) { "Recycle bin entry nahi mila." }
+    }
+
+    fun purgeExpiredDeletedEntries() {
+        val cutoff = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000))
+        val db = writableDatabase
+        val ids = mutableListOf<Long>()
+        db.rawQuery("SELECT id FROM entries WHERE is_deleted=1 AND deleted_at<=?", arrayOf(cutoff)).use { c -> while (c.moveToNext()) ids.add(c.getLong(0)) }
+        db.beginTransaction()
+        try { ids.forEach { id -> db.delete("entry_items", "entry_id=?", arrayOf(id.toString())); db.delete("entries", "id=?", arrayOf(id.toString())) }; db.setTransactionSuccessful() }
+        finally { db.endTransaction() }
+    }
+
+    fun deleteEntry(entryId: Long) {
+        val values = ContentValues().apply { put("is_deleted", 1); put("deleted_at", now()) }
+        require(writableDatabase.update("entries", values, "id=? AND is_deleted=0", arrayOf(entryId.toString())) == 1) { "Transaction nahi mila." }
+    }}
