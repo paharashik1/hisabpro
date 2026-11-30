@@ -67,12 +67,14 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             put("price", price); put("stock", stock); put("low_stock", lowStock)
         }
         writableDatabase.insertOrThrow("products", null, values)
+        queueAutoBackup()
     }
 
     fun addParty(name: String, phone: String, kind: String) {
         require(name.isNotBlank())
         val values = ContentValues().apply { put("name", name.trim()); put("phone", phone.trim()); put("kind", kind) }
         writableDatabase.insertOrThrow("parties", null, values)
+        queueAutoBackup()
     }
 
     fun saveTransaction(type: String, party: String, productId: Long?, productName: String, quantity: Double, rate: Double, paid: Double, note: String) {
@@ -104,6 +106,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             db.insertOrThrow("entries", null, values)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        queueAutoBackup()
     }
 
     fun saveMultiTransaction(type: String, party: String, lines: List<InvoiceLine>, paid: Double, note: String) {
@@ -158,6 +161,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             put("date", now()); put("note", note.trim())
         }
         writableDatabase.insertOrThrow("entries", null, values)
+        queueAutoBackup()
     }
 
     private fun getProductName(db: SQLiteDatabase, productId: Long): String {
@@ -310,6 +314,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         } finally {
             db.endTransaction()
         }
+        queueAutoBackup()
     }
 
     fun getInvoiceLines(entryId: Long): List<InvoiceLine> {
