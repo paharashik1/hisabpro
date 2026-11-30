@@ -66,8 +66,12 @@ private fun HisabProApp(db: HisabDatabase) {
     var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var remoteConfig by remember { mutableStateOf(RemoteAppConfig()) }
     val coroutineScope = rememberCoroutineScope()
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
+    LaunchedEffect(Unit) {
+        remoteConfig = withContext(Dispatchers.IO) { RemoteAppConfigLoader.load(context) }
+    }
     var signedInEmail by remember { mutableStateOf(firebaseAuth.currentUser?.email) }
     val googleSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -237,7 +241,7 @@ private fun HisabProApp(db: HisabDatabase) {
                     title = {
                         Column {
                             Text("HisabPro", fontWeight = FontWeight.Bold)
-                            Text("Business hisaab, aasaan", fontSize = 11.sp, color = Color.Gray)
+                            Text(remoteConfig.homeSubtitle, fontSize = 11.sp, color = Color.Gray)
                         }
                     },
                     actions = {
@@ -265,13 +269,29 @@ private fun HisabProApp(db: HisabDatabase) {
                 }
             }
         ) { padding ->
-            key(refresh) {
-                when (tab) {
-                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { tab = it })
-                    1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
-                    2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    else -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
+            Column(Modifier.padding(padding)) {
+                if (remoteConfig.announcementEnabled && remoteConfig.announcementText.isNotBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Text(
+                            text = remoteConfig.announcementText,
+                            modifier = Modifier.padding(12.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    key(refresh) {
+                        when (tab) {
+                            0 -> HomeScreen(db, Modifier.fillMaxSize(), onNavigate = { tab = it })
+                            1 -> TransactionsScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
+                            2 -> StockScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it })
+                            3 -> PartiesScreen(db, Modifier.fillMaxSize(), onChanged = { refresh++ }, onMessage = { message = it })
+                            else -> ReportsScreen(db, Modifier.fillMaxSize(), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
+                        }
+                    }
                 }
             }
         }
