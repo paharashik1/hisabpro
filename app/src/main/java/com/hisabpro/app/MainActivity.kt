@@ -564,6 +564,7 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
                 FilterChip(selected = stockFilter == "ALL", onClick = { stockFilter = "ALL" }, label = { Text("All") })
                 FilterChip(selected = stockFilter == "LOW", onClick = { stockFilter = "LOW" }, label = { Text("Low stock") })
                 FilterChip(selected = stockFilter == "OUT", onClick = { stockFilter = "OUT" }, label = { Text("Out of stock") })
+                IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, contentDescription = "Add item") }
             }
             val filteredProducts = products.filter { p ->
                 (stockFilter == "ALL" || (stockFilter == "LOW" && p.stock > 0 && p.stock <= p.lowStock) || (stockFilter == "OUT" && p.stock <= 0)) &&
@@ -588,8 +589,6 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add New Product") }
         }
     } else {
         val current = db.getProducts().firstOrNull { it.id == selectedProduct!!.id } ?: selectedProduct!!
