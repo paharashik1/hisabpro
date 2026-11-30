@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = HisabDatabase(this)
+        DriveBackupScheduler.ensureDailyBackup(this)
         setContent { HisabProApp(db) }
     }
     override fun onDestroy() {
@@ -77,7 +78,8 @@ private fun HisabProApp(db: HisabDatabase) {
                     firebaseAuth.signInWithCredential(credential)
                         .addOnSuccessListener {
                             signedInEmail = firebaseAuth.currentUser?.email
-                            message = "Google account connected."
+                            DriveBackupScheduler.enqueueAfterChange(context)
+                            message = "Google account connected. Automatic Drive backup is scheduled."
                         }
                         .addOnFailureListener { message = it.localizedMessage ?: "Firebase sign-in failed." }
                 }
