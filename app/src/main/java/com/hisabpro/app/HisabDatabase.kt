@@ -16,7 +16,7 @@ data class InvoiceLine(val productId: Long, val productName: String, val quantit
 
 class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0, category TEXT NOT NULL DEFAULT '', mrp REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0, product_id INTEGER)")
         db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
@@ -252,7 +252,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             while (c.moveToNext()) productArray.put(org.json.JSONObject()
                 .put("name", c.getString(0)).put("sku", c.getString(1))
                 .put("cost", c.getDouble(2)).put("price", c.getDouble(3))
-                .put("stock", c.getDouble(4)).put("lowStock", c.getDouble(5))\n                .put("category", c.getString(6)).put("mrp", c.getDouble(7)))
+                .put("stock", c.getDouble(4)).put("lowStock", c.getDouble(5))
+                .put("category", c.getString(6)).put("mrp", c.getDouble(7)))
         }
         val partyArray = org.json.JSONArray()
         readableDatabase.rawQuery("SELECT name,phone,kind FROM parties ORDER BY id", null).use { c ->
