@@ -442,8 +442,36 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     }
 
     fun restoreDeletedEntry(entryId: Long) {
-        val values = ContentValues().apply { put("is_deleted", 0); putNull("deleted_at") }
-        require(writableDatabase.update("entries", values, "id=? AND is_deleted=1", arrayOf(entryId.toString())) == 1) { "Recycle bin entry nahi mila." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val type = db.rawQuery("SELECT type,product,quantity,product_id FROM entries WHERE id=? AND is_deleted=1", arrayOf(entryId.toString())).use { c ->
+                require(c.moveToFirst()) { "Recycle bin entry nahi mila." }
+                arrayOf(c.getString(0), c.getString(1), c.getDouble(2).toString(), if (c.isNull(3)) "" else c.getLong(3).toString())
+            }
+            val movement = when (type[0]) { "SALE", "PURCHASE_RETURN" -> -1.0; "PURCHASE", "SALE_RETURN" -> 1.0; "ADJUSTMENT" -> 1.0; else -> 0.0 }
+            val items = mutableListOf<Pair<Long,Double>>()
+            db.rawQuery("SELECT product_id,quantity FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { c ->
+                while (c.moveToNext()) if (!c.isNull(0)) items.add(c.getLong(0) to c.getDouble(1))
+            }
+            if (items.isNotEmpty()) {
+                items.forEach { (pid, qty) ->
+                    if (movement < 0) db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(pid.toString())).use { c ->
+                        require(c.moveToFirst() && c.getDouble(0) >= qty) { "Restore ke liye stock enough nahi hai." }
+                    }
+                }
+                items.forEach { (pid, qty) -> if (movement != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(movement * qty, pid)) }
+            } else if (type[3].isNotBlank()) {
+                val pid = type[3].toLong()
+                val qty = type[2].toDouble()
+                val delta = when (type[0]) { "SALE", "PURCHASE_RETURN" -> -qty; "PURCHASE", "SALE_RETURN" -> qty; "ADJUSTMENT" -> qty; else -> 0.0 }
+                if (delta < 0) db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(pid.toString())).use { c -> require(c.moveToFirst() && c.getDouble(0) >= -delta) { "Restore ke liye stock enough nahi hai." } }
+                if (delta != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, pid))
+            }
+            val values = ContentValues().apply { put("is_deleted", 0); putNull("deleted_at") }
+            require(db.update("entries", values, "id=? AND is_deleted=1", arrayOf(entryId.toString())) == 1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     fun purgeExpiredDeletedEntries() {
@@ -457,6 +485,32 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     }
 
     fun deleteEntry(entryId: Long) {
-        val values = ContentValues().apply { put("is_deleted", 1); put("deleted_at", now()) }
-        require(writableDatabase.update("entries", values, "id=? AND is_deleted=0", arrayOf(entryId.toString())) == 1) { "Transaction nahi mila." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val type = db.rawQuery("SELECT type,product,quantity,product_id FROM entries WHERE id=? AND is_deleted=0", arrayOf(entryId.toString())).use { c ->
+                require(c.moveToFirst()) { "Transaction nahi mila." }
+                arrayOf(c.getString(0), c.getString(1), c.getDouble(2).toString(), if (c.isNull(3)) "" else c.getLong(3).toString())
+            }
+            val movement = when (type[0]) { "SALE", "PURCHASE_RETURN" -> 1.0; "PURCHASE", "SALE_RETURN" -> -1.0; "ADJUSTMENT" -> -1.0; else -> 0.0 }
+            val items = mutableListOf<Pair<Long,Double>>()
+            db.rawQuery("SELECT product_id,quantity FROM entry_items WHERE entry_id=?", arrayOf(entryId.toString())).use { c -> while (c.moveToNext()) if (!c.isNull(0)) items.add(c.getLong(0) to c.getDouble(1)) }
+            if (items.isNotEmpty()) {
+                items.forEach { (pid, qty) ->
+                    if (movement < 0) db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(pid.toString())).use { c ->
+                        require(c.moveToFirst() && c.getDouble(0) >= qty) { "Is invoice ko delete karne se stock negative ho jayega." }
+                    }
+                }
+                items.forEach { (pid, qty) -> if (movement != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(movement * qty, pid)) }
+            } else if (type[3].isNotBlank()) {
+                val pid = type[3].toLong()
+                val qty = type[2].toDouble()
+                val delta = when (type[0]) { "SALE", "PURCHASE_RETURN" -> qty; "PURCHASE", "SALE_RETURN" -> -qty; "ADJUSTMENT" -> -qty; else -> 0.0 }
+                if (delta < 0) db.rawQuery("SELECT stock FROM products WHERE id=?", arrayOf(pid.toString())).use { c -> require(c.moveToFirst() && c.getDouble(0) >= -delta) { "Is invoice ko delete karne se stock negative ho jayega." } }
+                if (delta != 0.0) db.execSQL("UPDATE products SET stock=stock+? WHERE id=?", arrayOf(delta, pid))
+            }
+            val values = ContentValues().apply { put("is_deleted", 1); put("deleted_at", now()) }
+            require(db.update("entries", values, "id=? AND is_deleted=0", arrayOf(entryId.toString())) == 1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }}
