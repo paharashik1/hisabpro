@@ -706,21 +706,61 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
         )
     }
     transactionToView?.let { entry ->
+        val isInvoice = entry.type in listOf("SALE", "PURCHASE", "SALE_RETURN", "PURCHASE_RETURN")
         var editMode by remember(entry.id) { mutableStateOf(false) }
         var amount by remember(entry.id) { mutableStateOf(entry.amount.toString()) }
         var paid by remember(entry.id) { mutableStateOf(entry.paid.toString()) }
         var note by remember(entry.id) { mutableStateOf(entry.note) }
+        val invoiceLines = remember(entry.id) { mutableStateListOf<InvoiceLine>().apply { addAll(db.getInvoiceLines(entry.id)) } }
+        val products = db.getProducts()
+        var showProductPicker by remember(entry.id) { mutableStateOf(false) }
+        val invoiceTotal = invoiceLines.sumOf { it.quantity * it.rate }
         AlertDialog(
             onDismissRequest = { transactionToView = null },
             title = { Text(if (editMode) "Edit transaction" else "Transaction details") },
             text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Type: ${entry.type.replace('_', ' ')}")
                     Text("Date: ${entry.date}")
                     Text("Party: ${entry.party}")
-                    if (entry.itemsSummary.isNotBlank()) Text("Items: ${entry.itemsSummary}")
+                    if (isInvoice) {
+                        Text("Invoice items", fontWeight = FontWeight.Bold)
+                        if (invoiceLines.isEmpty()) Text(entry.itemsSummary.ifBlank { "No item details stored." }, color = Color.Gray)
+                        invoiceLines.forEachIndexed { index, line ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF6F7F9))) {
+                                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(line.productName, fontWeight = FontWeight.SemiBold)
+                                    if (editMode) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            var qtyText by remember(entry.id, index) { mutableStateOf(line.quantity.toString()) }
+                                            var rateText by remember(entry.id, index) { mutableStateOf(line.rate.toString()) }
+                                            OutlinedTextField(qtyText, { qtyText = it; it.toDoubleOrNull()?.let { q -> invoiceLines[index] = invoiceLines[index].copy(quantity = q) } }, label = { Text("Qty") }, modifier = Modifier.weight(1f), singleLine = true)
+                                            OutlinedTextField(rateText, { rateText = it; it.toDoubleOrNull()?.let { rateValue -> invoiceLines[index] = invoiceLines[index].copy(rate = rateValue) } }, label = { Text("Rate ₹") }, modifier = Modifier.weight(1f), singleLine = true)
+                                        }
+                                        TextButton(onClick = { invoiceLines.removeAt(index) }) { Text("Remove item") }
+                                    } else {
+                                        Text("${line.quantity} × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}", fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
+                        }
+                        if (editMode) {
+                            Box {
+                                OutlinedButton(onClick = { showProductPicker = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add product") }
+                                DropdownMenu(expanded = showProductPicker, onDismissRequest = { showProductPicker = false }) {
+                                    products.forEach { product ->
+                                        DropdownMenuItem(text = { Text("${product.name} · Stock ${product.stock}") }, onClick = {
+                                            invoiceLines.add(InvoiceLine(product.id, product.name, 1.0, if (entry.type == "PURCHASE" || entry.type == "PURCHASE_RETURN") product.cost else product.price))
+                                            showProductPicker = false
+                                        })
+                                    }
+                                }
+                            }
+                            Text("Updated invoice total: ${rupees(invoiceTotal)}", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (editMode) {
-                        OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₹)") }, singleLine = true)
+                        if (!isInvoice) OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₹)") }, singleLine = true)
                         if (entry.type != "PAYMENT_IN" && entry.type != "PAYMENT_OUT") {
                             OutlinedTextField(paid, { paid = it }, label = { Text("Paid (₹)") }, singleLine = true)
                         }
@@ -735,8 +775,10 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
             },
             confirmButton = {
                 if (editMode) TextButton(onClick = {
-                    runCatching { db.updateEntryDetails(entry.id, amount.toDouble(), paid.toDouble(), note) }
-                        .onSuccess { transactionToView = null; onChanged(); onMessage("Transaction updated.") }
+                    runCatching {
+                        if (isInvoice) db.updateMultiTransaction(entry.id, invoiceLines.toList(), paid.toDouble(), note)
+                        else db.updateEntryDetails(entry.id, amount.toDouble(), paid.toDouble(), note)
+                    }.onSuccess { transactionToView = null; onChanged(); onMessage("Transaction updated.") }
                         .onFailure { onMessage(it.message ?: "Update failed.") }
                 }) { Text("Save changes") }
                 else TextButton(onClick = { editMode = true }) { Text("Edit") }
