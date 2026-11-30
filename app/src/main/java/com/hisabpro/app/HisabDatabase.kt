@@ -212,15 +212,13 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     }
 
     fun exportCsv(): String {
-        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate
-")
+        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate\n")
         readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), product),quantity,rate FROM entries ORDER BY id", null).use { c ->
             while (c.moveToNext()) {
                 val fields = (0..8).map { index -> c.getString(index) ?: "" }
                 output.append(fields.joinToString(",") { field ->
                     "\"" + field.replace("\"", "\"\"") + "\""
-                }).append("
-")
+                }).append("\n")
             }
         }
         return output.toString()
