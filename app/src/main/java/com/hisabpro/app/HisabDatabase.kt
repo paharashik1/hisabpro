@@ -331,6 +331,19 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         return list
     }
 
+    fun updateEntryDetails(entryId: Long, amount: Double, paid: Double, note: String) {
+        require(amount > 0 && paid >= 0 && paid <= amount) { "Amount aur paid value sahi enter karein." }
+        val db = writableDatabase
+        val type = db.rawQuery("SELECT type FROM entries WHERE id=?", arrayOf(entryId.toString())).use { c ->
+            require(c.moveToFirst()) { "Transaction nahi mila." }; c.getString(0)
+        }
+        val finalPaid = if (type == "PAYMENT_IN" || type == "PAYMENT_OUT") amount else paid
+        val values = ContentValues().apply {
+            put("amount", amount); put("paid", finalPaid); put("note", note.trim())
+        }
+        db.update("entries", values, "id=?", arrayOf(entryId.toString()))
+    }
+
     fun deleteEntry(entryId: Long) {
         val db = writableDatabase
         db.beginTransaction()
