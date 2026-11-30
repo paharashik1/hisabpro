@@ -310,14 +310,14 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("Total sales", rupees(totals["sales"] ?: 0.0), Color(0xFFE8F5E9), Modifier.weight(1f))
-                SummaryCard("Total purchase", rupees(totals["purchases"] ?: 0.0), Color(0xFFE3F2FD), Modifier.weight(1f))
+                SummaryCard("Today’s sale", rupees(totals["todaySales"] ?: 0.0), Color(0xFFE8F5E9), Modifier.weight(1f))
+                SummaryCard("Today’s purchase", rupees(totals["todayPurchases"] ?: 0.0), Color(0xFFE3F2FD), Modifier.weight(1f))
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("You will receive", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.weight(1f))
-                SummaryCard("You will pay", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.weight(1f))
+                SummaryCard("To collect", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.weight(1f), onClick = { onNavigate(3) })
+                SummaryCard("To pay", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.weight(1f), onClick = { onNavigate(3) })
             }
         }
         item {
@@ -337,8 +337,8 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
 }
 
 @Composable
-private fun SummaryCard(title: String, value: String, tint: Color, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = tint), shape = RoundedCornerShape(16.dp)) {
+private fun SummaryCard(title: String, value: String, tint: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Card(modifier = modifier.then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), colors = CardDefaults.cardColors(containerColor = tint), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, color = Color.DarkGray, fontSize = 12.sp)
             Spacer(Modifier.height(7.dp))
@@ -396,7 +396,7 @@ private fun TransactionsScreen(db: HisabDatabase, modifier: Modifier, onChanged:
 @Composable
 private fun TransactionDialog(db: HisabDatabase, type: String, initialParty: String? = null, onDismiss: () -> Unit, onSave: () -> Unit, onError: (String) -> Unit) {
     val products = db.getProducts()
-    val parties = db.getParties()
+    val parties = db.getParties().filter { p -> if (type == "SALE" || type == "PAYMENT_IN" || type == "SALE_RETURN") p.kind.equals("CUSTOMER", true) else p.kind.equals("SUPPLIER", true) }
     var selectedProductId by remember { mutableStateOf(products.firstOrNull()?.id ?: 0L) }
     var party by remember(initialParty) { mutableStateOf(initialParty ?: parties.firstOrNull()?.name ?: "") }
     var quantity by remember { mutableStateOf("1") }
@@ -724,7 +724,12 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
                             Text("${p.kind}  ·  ${p.phone.ifBlank { "Phone not added" }}", color = Color.Gray, fontSize = 13.sp)
-                            Text("Ledger aur transactions dekhne ke liye kholein", color = Color(0xFF1565C0), fontSize = 11.sp)
+                            val due = db.entriesForParty(p.name).sumOf { e -> when(e.type) {
+                                "SALE" -> e.amount - e.paid; "SALE_RETURN", "PAYMENT_IN" -> -e.amount
+                                "PURCHASE" -> -(e.amount - e.paid); "PURCHASE_RETURN", "PAYMENT_OUT" -> e.amount
+                                else -> 0.0
+                            } }
+                            Text(if (due >= 0) "To collect: ${rupees(due)}" else "To pay: ${rupees(-due)}", color = if (due >= 0) Color(0xFF2E7D32) else Color(0xFFC62828), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
