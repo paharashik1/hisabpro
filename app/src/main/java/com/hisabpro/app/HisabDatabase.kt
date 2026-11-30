@@ -87,11 +87,15 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         val result = mutableListOf<ProductMovement>()
         val pattern = "%${partyQuery.trim()}%"
         readableDatabase.rawQuery(
-            """SELECT e.date,e.type,e.party,ii.quantity,ii.rate
-               FROM entry_items ii JOIN entries e ON e.id=ii.entry_id
-               WHERE ii.product_id=? AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
-               AND e.party LIKE ? ORDER BY e.id DESC LIMIT 100""",
-            arrayOf(productId.toString(), pattern)
+            """SELECT date,type,party,quantity,rate FROM (
+                 SELECT e.date AS date,e.type AS type,e.party AS party,ii.quantity AS quantity,ii.rate AS rate,e.id AS sort_id
+                 FROM entry_items ii JOIN entries e ON e.id=ii.entry_id
+                 WHERE ii.product_id=? AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
+                 UNION ALL
+                 SELECT e.date,e.type,e.party,e.quantity,e.rate,e.id
+                 FROM entries e WHERE e.product_id=? AND e.type IN ('SALE','PURCHASE','SALE_RETURN','PURCHASE_RETURN')
+               ) WHERE party LIKE ? ORDER BY sort_id DESC LIMIT 100""",
+            arrayOf(productId.toString(), productId.toString(), pattern)
         ).use { c ->
             while (c.moveToNext()) result.add(ProductMovement(c.getString(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4)))
         }
