@@ -69,11 +69,11 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         return list
     }
 
-    fun addProduct(name: String, sku: String, cost: Double, price: Double, stock: Double, lowStock: Double) {
-        require(name.isNotBlank() && cost >= 0 && price >= 0 && stock >= 0 && lowStock >= 0)
+    fun addProduct(name: String, sku: String, category: String, cost: Double, price: Double, mrp: Double, stock: Double, lowStock: Double) {
+        require(name.isNotBlank() && cost >= 0 && price >= 0 && mrp >= 0 && stock >= 0 && lowStock >= 0)
         val values = ContentValues().apply {
-            put("name", name.trim()); put("sku", sku.trim()); put("cost", cost)
-            put("price", price); put("stock", stock); put("low_stock", lowStock)
+            put("name", name.trim()); put("sku", sku.trim()); put("category", category.trim())
+            put("cost", cost); put("price", price); put("mrp", mrp); put("stock", stock); put("low_stock", lowStock)
         }
         writableDatabase.insertOrThrow("products", null, values)
     }
