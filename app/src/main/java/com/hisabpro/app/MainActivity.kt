@@ -61,6 +61,7 @@ private fun HisabProApp(db: HisabDatabase) {
     LaunchedEffect(Unit) { db.purgeExpiredDeletedEntries() }
     var tab by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
+    var partyDueFilter by remember { mutableStateOf("ALL") }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var invoiceToExport by remember { mutableStateOf<LedgerEntry?>(null) }
@@ -270,10 +271,10 @@ private fun HisabProApp(db: HisabDatabase) {
         ) { padding ->
             key(refresh) {
                 when (tab) {
-                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { tab = it })
+                    0 -> HomeScreen(db, Modifier.padding(padding), onNavigate = { destination, dueFilter -> partyDueFilter = dueFilter; tab = destination })
                     1 -> TransactionsScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it }, onInvoice = { entry -> invoiceToExport = entry; invoiceLauncher.launch("HisabPro-receipt-${entry.id}.pdf") })
                     2 -> StockScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
-                    3 -> PartiesScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
+                    3 -> PartiesScreen(db, Modifier.padding(padding), initialDueFilter = partyDueFilter, onChanged = { refresh++ }, onMessage = { message = it })
                     4 -> ReportsScreen(db, Modifier.padding(padding), onExport = { csvLauncher.launch("HisabPro-report.csv") }, onBackup = { backupLauncher.launch("HisabPro-backup.json") }, onRestore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, signedInEmail = signedInEmail, onGoogleSignIn = startGoogleSignIn, onGoogleSignOut = { firebaseAuth.signOut(); GoogleSignIn.getClient(context, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()).signOut(); signedInEmail = null; message = "Google account signed out." }, onDriveBackup = startDriveBackup, onDriveRestore = restoreDriveBackup)
                     else -> MoreScreen(db, Modifier.padding(padding), onChanged = { refresh++ }, onMessage = { message = it })
                 }
@@ -335,7 +336,7 @@ private fun MoreScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> U
 }
 
 @Composable
-private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) -> Unit) {
+private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int, String) -> Unit) {
     val totals = db.dashboard()
     val products = db.getProducts()
     val entries = db.getEntries()
@@ -356,8 +357,8 @@ private fun HomeScreen(db: HisabDatabase, modifier: Modifier, onNavigate: (Int) 
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryCard("To collect", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.weight(1f), onClick = { onNavigate(3) })
-                SummaryCard("To pay", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.weight(1f), onClick = { onNavigate(3) })
+                SummaryCard("To collect", rupees(totals["receivable"] ?: 0.0), Color(0xFFFFF3E0), Modifier.weight(1f), onClick = { onNavigate(3, "RECEIVE") })
+                SummaryCard("To pay", rupees(totals["payable"] ?: 0.0), Color(0xFFFCE4EC), Modifier.weight(1f), onClick = { onNavigate(3, "PAY") })
             }
         }
         item {
@@ -723,10 +724,10 @@ private fun EditProductDialog(p: Product, onDismiss: () -> Unit, onSave: (String
 }
 
 @Composable
-private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
+private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, initialDueFilter: String = "ALL", onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var partySearch by remember { mutableStateOf("") }
-    var partyFilter by remember { mutableStateOf("ALL") }
+    var partyFilter by remember(initialDueFilter) { mutableStateOf(initialDueFilter) }
     var selectedParty by remember { mutableStateOf<Party?>(null) }
     var transactionToView by remember { mutableStateOf<LedgerEntry?>(null) }
     var transactionToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
