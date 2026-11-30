@@ -510,21 +510,30 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var editProduct by remember { mutableStateOf<Product?>(null) }
     var partySearch by remember { mutableStateOf("") }
+    var productSearch by remember { mutableStateOf("") }
+    var stockFilter by remember { mutableStateOf("ALL") }
     var refreshKey by remember { mutableIntStateOf(0) }
     val products = db.getProducts()
     if (selectedProduct == null) {
         Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Stock & products", fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Text("${products.size} products", color = Color.Gray)
-                }
-                Button(onClick = { showAdd = true }) { Text("＋ Add") }
+            Text("Stock & products", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(productSearch, { productSearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Search product name / category / SKU") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, singleLine = true)
+            Text("Filter products", color = Color.Gray, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = stockFilter == "ALL", onClick = { stockFilter = "ALL" }, label = { Text("All") })
+                FilterChip(selected = stockFilter == "LOW", onClick = { stockFilter = "LOW" }, label = { Text("Low stock") })
+                FilterChip(selected = stockFilter == "OUT", onClick = { stockFilter = "OUT" }, label = { Text("Out of stock") })
             }
-            Spacer(Modifier.height(12.dp))
-            if (products.isEmpty()) EmptyCard("Abhi koi product nahi hai. Add button dabayein.")
-            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(products) { p ->
+            val filteredProducts = products.filter { p ->
+                (stockFilter == "ALL" || (stockFilter == "LOW" && p.stock > 0 && p.stock <= p.lowStock) || (stockFilter == "OUT" && p.stock <= 0)) &&
+                (p.name.contains(productSearch, true) || p.category.contains(productSearch, true) || p.sku.contains(productSearch, true))
+            }
+            Text("${filteredProducts.size} / ${products.size} products", color = Color.Gray, fontSize = 11.sp)
+            if (products.isEmpty()) {
+                EmptyCard("Abhi koi product nahi hai. Neeche Add Product dabayein.")
+                Spacer(Modifier.weight(1f))
+            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(filteredProducts) { p ->
                     Card(modifier = Modifier.clickable { selectedProduct = p; partySearch = "" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -538,6 +547,8 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add New Product") }
         }
     } else {
         val current = db.getProducts().firstOrNull { it.id == selectedProduct!!.id } ?: selectedProduct!!
@@ -674,6 +685,8 @@ private fun EditProductDialog(p: Product, onDismiss: () -> Unit, onSave: (String
 @Composable
 private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    var partySearch by remember { mutableStateOf("") }
+    var partyFilter by remember { mutableStateOf("ALL") }
     var selectedParty by remember { mutableStateOf<Party?>(null) }
     var transactionToView by remember { mutableStateOf<LedgerEntry?>(null) }
     var transactionToDelete by remember { mutableStateOf<LedgerEntry?>(null) }
@@ -682,17 +695,31 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
     val parties = db.getParties()
     if (selectedParty == null) {
         Column(modifier.fillMaxSize().background(Color(0xFFF6F7F9)).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Customers & suppliers", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("${parties.size} parties", color = Color.Gray)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Customers & suppliers", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(partySearch, { partySearch = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Search party name / phone") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, singleLine = true)
+                Text("Filter parties", color = Color.Gray, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = partyFilter == "ALL", onClick = { partyFilter = "ALL" }, label = { Text("All") })
+                    FilterChip(selected = partyFilter == "CUSTOMER", onClick = { partyFilter = "CUSTOMER" }, label = { Text("Customers") })
+                    FilterChip(selected = partyFilter == "SUPPLIER", onClick = { partyFilter = "SUPPLIER" }, label = { Text("Suppliers") })
                 }
-                Button(onClick = { showAdd = true }) { Text("＋ Add") }
+                val filteredParties = parties.filter { p ->
+                    (partyFilter == "ALL" || p.kind.equals(partyFilter, true)) &&
+                    (p.name.contains(partySearch, true) || p.phone.contains(partySearch, true))
+                }
+                Text("${filteredParties.size} / ${parties.size} parties", color = Color.Gray, fontSize = 11.sp)
             }
-            Spacer(Modifier.height(12.dp))
-            if (parties.isEmpty()) EmptyCard("Customer ya supplier add karne ke liye Add dabayein.")
-            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(parties) { p ->
+            if (parties.isEmpty()) {
+                EmptyCard("Customer ya supplier add karne ke liye neeche Add Party dabayein.")
+                Spacer(Modifier.weight(1f))
+            } else {
+                val filteredParties = parties.filter { p ->
+                    (partyFilter == "ALL" || p.kind.equals(partyFilter, true)) &&
+                    (p.name.contains(partySearch, true) || p.phone.contains(partySearch, true))
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(filteredParties) { p ->
                     Card(modifier = Modifier.clickable { selectedParty = p }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
@@ -702,6 +729,9 @@ private fun PartiesScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -
                     }
                 }
             }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Add New Party") }
         }
     } else {
         val party = selectedParty!!
