@@ -13,7 +13,9 @@ data class Party(val id: Long, val name: String, val phone: String, val kind: St
 data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0, val itemsSummary: String = "")
 data class InvoiceLine(val productId: Long, val productName: String, val quantity: Double, val rate: Double)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 4) {\n    private val appContext = context.applicationContext\n    private fun queueAutoBackup() = DriveBackupScheduler.enqueueAfterChange(appContext)
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 4) {
+    private val appContext = context.applicationContext
+    private fun queueAutoBackup() = DriveBackupScheduler.enqueueAfterChange(appContext)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
@@ -151,6 +153,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        queueAutoBackup()
     }
 
     fun addPayment(type: String, party: String, amount: Double, note: String) {
@@ -187,6 +190,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             db.insertOrThrow("entries", null, values)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        queueAutoBackup()
     }
 
     fun dashboard(): Map<String, Double> {
@@ -208,13 +212,15 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     }
 
     fun exportCsv(): String {
-        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate\n")
+        val output = StringBuilder("Date,Type,Party,Amount,Paid,Note,Product,Quantity,Rate
+")
         readableDatabase.rawQuery("SELECT date,type,party,amount,paid,note,COALESCE((SELECT GROUP_CONCAT(product_name || ' x' || quantity || ' @ ' || rate, ' | ') FROM entry_items WHERE entry_id=entries.id), product),quantity,rate FROM entries ORDER BY id", null).use { c ->
             while (c.moveToNext()) {
                 val fields = (0..8).map { index -> c.getString(index) ?: "" }
                 output.append(fields.joinToString(",") { field ->
                     "\"" + field.replace("\"", "\"\"") + "\""
-                }).append("\n")
+                }).append("
+")
             }
         }
         return output.toString()
@@ -377,5 +383,5 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             db.delete("entries", "id=?", arrayOf(entryId.toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        queueAutoBackup()
     }
-}
