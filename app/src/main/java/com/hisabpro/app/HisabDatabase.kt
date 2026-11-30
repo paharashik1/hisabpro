@@ -306,7 +306,8 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                 val values = ContentValues().apply {
                     put("name", item.getString("name")); put("sku", item.optString("sku"))
                     put("cost", item.getDouble("cost")); put("price", item.getDouble("price"))
-                    put("stock", item.getDouble("stock")); put("low_stock", item.optDouble("lowStock", 0.0))\n                    put("category", item.optString("category")); put("mrp", item.optDouble("mrp", 0.0))
+                    put("stock", item.getDouble("stock")); put("low_stock", item.optDouble("lowStock", 0.0))
+                    put("category", item.optString("category")); put("mrp", item.optDouble("mrp", 0.0))
                 }
                 val restoredId = db.insertOrThrow("products", null, values)
                 restoredProductIds[item.getString("name")] = restoredId
@@ -363,17 +364,6 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
             while (c.moveToNext()) list.add(LedgerEntry(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getString(5), c.getString(6), c.getString(7), c.getDouble(8), c.getDouble(9)))
         }
         return list
-    }
-
-    fun getInvoiceLines(entryId: Long): List<InvoiceLine> {
-        val result = mutableListOf<InvoiceLine>()
-        readableDatabase.rawQuery(
-            "SELECT product_id,product_name,quantity,rate FROM entry_items WHERE entry_id=? ORDER BY id",
-            arrayOf(entryId.toString())
-        ).use { c ->
-            while (c.moveToNext()) result.add(InvoiceLine(if (c.isNull(0)) 0L else c.getLong(0), c.getString(1), c.getDouble(2), c.getDouble(3)))
-        }
-        return result
     }
 
     fun updateMultiTransaction(entryId: Long, lines: List<InvoiceLine>, paid: Double, note: String) {
