@@ -55,7 +55,7 @@ fun HisabProUpdateAction() {
                     connection.disconnect()
                     val tag = release.optString("tag_name")
                     val latest = tag.removePrefix("v").toIntOrNull() ?: error("Release version sahi nahi hai.")
-                    val current = if (Build.VERSION.SDK_INT >= 28) context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt() else @Suppress("DEPRECATION") context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+                    val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)\n                    val current = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode.toInt() else packageInfo.versionCode
                     if (latest <= current) null else {
                         val assets = release.getJSONArray("assets")
                         var downloadUrl: String? = null
