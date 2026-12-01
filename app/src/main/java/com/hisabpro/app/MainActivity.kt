@@ -546,15 +546,15 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
                             Text(p.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("Stock: ${p.stock}", fontWeight = FontWeight.SemiBold, color = if (p.stock <= p.lowStock) Color(0xFFC62828) else Color(0xFF2E7D32))
                         }
-                        Text("SKU: ${p.sku.ifBlank { "—" }}  ·  Sale: ${rupees(p.price)}  ·  Cost: ${rupees(p.cost)}", fontSize = 12.sp, color = Color.Gray)
+                        Text("SKU: ${p.sku.ifBlank { "—" }}  ·  Sale: ${rupees(p.price)}  ·  MRP: ${rupees(p.mrp)}  ·  Cost: ${rupees(p.cost)}", fontSize = 12.sp, color = Color.Gray)
                         TextButton(onClick = { adjustProduct = p }) { Text("Adjust stock") }
                     }
                 }
             }
         }
     }
-    if (showAdd) AddProductDialog(onDismiss = { showAdd = false }, onSave = { name, sku, cost, price, stock, low ->
-        runCatching { db.addProduct(name, sku, cost, price, stock, low) }
+    if (showAdd) AddProductDialog(onDismiss = { showAdd = false }, onSave = { name, sku, cost, price, mrp, stock, low ->
+        runCatching { db.addProduct(name, sku, cost, price, mrp, stock, low) }
             .onSuccess { showAdd = false; onChanged(); onMessage("Product added.") }
             .onFailure { onMessage(it.message ?: "Could not add product.") }
     })
@@ -580,11 +580,12 @@ private fun StockScreen(db: HisabDatabase, modifier: Modifier, onChanged: () -> 
 }
 
 @Composable
-private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Double,Double,Double,Double) -> Unit) {
+private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Double,Double,Double,Double,Double) -> Unit) {
     var name by remember { mutableStateOf("") }
     var sku by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("0") }
     var price by remember { mutableStateOf("0") }
+    var mrp by remember { mutableStateOf("0") }
     var stock by remember { mutableStateOf("0") }
     var low by remember { mutableStateOf("0") }
     AlertDialog(
@@ -593,13 +594,14 @@ private fun AddProductDialog(onDismiss: () -> Unit, onSave: (String,String,Doubl
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("Product name") }, singleLine = true)
             OutlinedTextField(sku, { sku = it }, label = { Text("SKU / code (optional)") }, singleLine = true)
-            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase price (₹)") }, singleLine = true)
-            OutlinedTextField(price, { price = it }, label = { Text("Sale price (₹)") }, singleLine = true)
+            OutlinedTextField(cost, { cost = it }, label = { Text("Purchase price (PP ₹)") }, singleLine = true)
+            OutlinedTextField(price, { price = it }, label = { Text("Sale price (SP ₹)") }, singleLine = true)
+            OutlinedTextField(mrp, { mrp = it }, label = { Text("MRP (₹)") }, singleLine = true)
             OutlinedTextField(stock, { stock = it }, label = { Text("Opening stock") }, singleLine = true)
             OutlinedTextField(low, { low = it }, label = { Text("Low stock alert at") }, singleLine = true)
         } },
         confirmButton = { TextButton(onClick = {
-            runCatching { onSave(name, sku, cost.toDouble(), price.toDouble(), stock.toDouble(), low.toDouble()) }
+            runCatching { onSave(name, sku, cost.toDouble(), price.toDouble(), mrp.toDouble(), stock.toDouble(), low.toDouble()) }
         }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
