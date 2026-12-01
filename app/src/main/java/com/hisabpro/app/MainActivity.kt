@@ -246,6 +246,7 @@ private fun HisabProApp(db: HisabDatabase) {
                     },
                     actions = {
                         IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                        HisabProUpdateAction()
                     }
                 )
             },
