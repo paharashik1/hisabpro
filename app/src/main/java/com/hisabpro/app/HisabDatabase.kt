@@ -8,16 +8,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class Product(val id: Long, val name: String, val sku: String, val cost: Double, val price: Double, val stock: Double, val lowStock: Double)
+data class Product(val id: Long, val name: String, val sku: String, val cost: Double, val price: Double, val mrp: Double, val stock: Double, val lowStock: Double)
 data class Party(val id: Long, val name: String, val phone: String, val kind: String)
 data class LedgerEntry(val id: Long, val type: String, val party: String, val amount: Double, val paid: Double, val date: String, val note: String, val product: String = "", val quantity: Double = 0.0, val rate: Double = 0.0, val itemsSummary: String = "")
 data class InvoiceLine(val productId: Long, val productName: String, val quantity: Double, val rate: Double)
 
-class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 4) {
+class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db", null, 5) {
     private val appContext = context.applicationContext
     private fun queueAutoBackup() = DriveBackupScheduler.enqueueAfterChange(appContext)
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', cost REAL NOT NULL, price REAL NOT NULL, mrp REAL NOT NULL DEFAULT 0, stock REAL NOT NULL, low_stock REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL)")
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, party TEXT NOT NULL DEFAULT '', amount REAL NOT NULL, paid REAL NOT NULL, date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', quantity REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0, product_id INTEGER)")
         db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
@@ -34,14 +34,18 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         if (oldVersion < 4) {
             db.execSQL("CREATE TABLE entry_items(id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, product_id INTEGER, product_name TEXT NOT NULL, quantity REAL NOT NULL, rate REAL NOT NULL)")
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE products ADD COLUMN mrp REAL NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE products SET mrp=price WHERE mrp=0")
+        }
     }
 
     private fun now() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
 
     fun getProducts(): List<Product> {
         val list = mutableListOf<Product>()
-        readableDatabase.rawQuery("SELECT id,name,sku,cost,price,stock,low_stock FROM products ORDER BY name", null).use { c ->
-            while (c.moveToNext()) list.add(Product(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getDouble(5), c.getDouble(6)))
+        readableDatabase.rawQuery("SELECT id,name,sku,cost,price,mrp,stock,low_stock FROM products ORDER BY name", null).use { c ->
+            while (c.moveToNext()) list.add(Product(c.getLong(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getDouble(5), c.getDouble(6), c.getDouble(7)))
         }
         return list
     }
@@ -62,11 +66,11 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
         return list
     }
 
-    fun addProduct(name: String, sku: String, cost: Double, price: Double, stock: Double, lowStock: Double) {
-        require(name.isNotBlank() && cost >= 0 && price >= 0 && stock >= 0 && lowStock >= 0)
+    fun addProduct(name: String, sku: String, cost: Double, price: Double, mrp: Double, stock: Double, lowStock: Double) {
+        require(name.isNotBlank() && cost >= 0 && price >= 0 && mrp >= 0 && stock >= 0 && lowStock >= 0)
         val values = ContentValues().apply {
             put("name", name.trim()); put("sku", sku.trim()); put("cost", cost)
-            put("price", price); put("stock", stock); put("low_stock", lowStock)
+            put("price", price); put("mrp", mrp); put("stock", stock); put("low_stock", lowStock)
         }
         writableDatabase.insertOrThrow("products", null, values)
         queueAutoBackup()
@@ -227,11 +231,11 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
     fun backupJson(): String {
         val root = org.json.JSONObject()
         val productArray = org.json.JSONArray()
-        readableDatabase.rawQuery("SELECT name,sku,cost,price,stock,low_stock FROM products ORDER BY id", null).use { c ->
+        readableDatabase.rawQuery("SELECT name,sku,cost,price,mrp,stock,low_stock FROM products ORDER BY id", null).use { c ->
             while (c.moveToNext()) productArray.put(org.json.JSONObject()
                 .put("name", c.getString(0)).put("sku", c.getString(1))
-                .put("cost", c.getDouble(2)).put("price", c.getDouble(3))
-                .put("stock", c.getDouble(4)).put("lowStock", c.getDouble(5)))
+                .put("cost", c.getDouble(2)).put("price", c.getDouble(3)).put("mrp", c.getDouble(4))
+                .put("stock", c.getDouble(5)).put("lowStock", c.getDouble(6)))
         }
         val partyArray = org.json.JSONArray()
         readableDatabase.rawQuery("SELECT name,phone,kind FROM parties ORDER BY id", null).use { c ->
@@ -280,6 +284,7 @@ class HisabDatabase(context: Context) : SQLiteOpenHelper(context, "hisabpro.db",
                 val values = ContentValues().apply {
                     put("name", item.getString("name")); put("sku", item.optString("sku"))
                     put("cost", item.getDouble("cost")); put("price", item.getDouble("price"))
+                    put("mrp", item.optDouble("mrp", item.optDouble("price", 0.0)))
                     put("stock", item.getDouble("stock")); put("low_stock", item.optDouble("lowStock", 0.0))
                 }
                 val restoredId = db.insertOrThrow("products", null, values)
